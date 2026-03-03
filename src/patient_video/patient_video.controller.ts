@@ -1,0 +1,71 @@
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, UseInterceptors, UploadedFile, Request } from '@nestjs/common';
+import { PatientVideoService } from './patient_video.service';
+import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
+import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { diskStorage } from 'multer';
+import { extname } from 'path';
+import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { v4 as uuidv4 } from 'uuid';
+@Controller('patient-video')
+export class PatientVideoController {
+  constructor(private readonly patientVideoService: PatientVideoService) {}
+
+  @Post()
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'อัปโหลดวิดีโอคนไข้' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', format: 'binary', description: 'ไฟล์วิดีโอ' },
+        body_part: { type: 'string', enum: ['Neck','Trunk','Shoulder','Elbow','Wrist','Hip','Knee','Ankle'] },
+        planing_id: { type: 'number', description: 'ID แผน (optional)' },
+        pain_score: { type: 'number', description: 'คะแนนความเจ็บ 0-10 (optional)' },
+      },
+      required: ['file', 'body_part'],
+    },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './patient_uploads/patient_video',
+        filename: (req, file, callback) => {
+          const uniqueFileName = uuidv4() + extname(file.originalname);
+          callback(null, uniqueFileName);
+        },
+      }),
+    }),
+  )
+  create(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() createPatientVideoDto: CreatePatientVideoDto,
+    @Request() req,
+  ) {
+    const user_id = req.user.userId;
+    return this.patientVideoService.create(createPatientVideoDto, user_id, file.path);
+  }
+
+  @Get()
+  findAll() {
+    return this.patientVideoService.findAll();
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.patientVideoService.findOne(+id);
+  }
+
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() updatePatientVideoDto: UpdatePatientVideoDto) {
+    return this.patientVideoService.update(+id, updatePatientVideoDto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.patientVideoService.remove(+id);
+  }
+}
