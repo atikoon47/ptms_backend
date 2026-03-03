@@ -1,17 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from "class-validator";
+import { Transform } from "class-transformer";
+import { IsEnum, IsNotEmpty, IsNumber, IsOptional, Max, Min } from "class-validator";
 import { body_part_type } from "src/enum/body_part_type.enum";
 
 export class CreatePatientVideoDto {
     @ApiPropertyOptional()
     @IsOptional()
     @IsNumber()
+    @Transform(({ value }) => value === '' ? undefined : Number(value))
     planing_id?: number;
-
-    @ApiProperty()
-    @IsNotEmpty()
-    @IsString()
-    video_url: string;
 
     @ApiProperty({ enum: body_part_type })
     @IsNotEmpty()
@@ -23,5 +20,6 @@ export class CreatePatientVideoDto {
     @IsNumber()
     @Min(0)
     @Max(10)
+    @Transform(({ value }) => value === '' ? undefined : Number(value))
     pain_score?: number;
 }

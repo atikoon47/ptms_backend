@@ -12,7 +12,7 @@ export class PatientVideo {
         @Column()
         patient_id: number
     
-        @Column()
+        @Column({nullable: true})
         pt_id: number
     
         @Column({nullable: true})
