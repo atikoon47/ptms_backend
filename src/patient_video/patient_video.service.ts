@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
 import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -6,6 +6,13 @@ import { Repository } from 'typeorm';
 import { PatientVideo } from './entities/patient_video.entity';
 import { patient } from 'src/patient/entities/patient.entity';
 import { planing } from 'src/planing/entities/planing.entity';
+import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
+import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
+import { HttpService } from '@nestjs/axios';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const FormData = require('form-data');
+import * as fs from 'fs';
+import { pt } from 'src/pt/entities/pt.entity';
 
 @Injectable()
 export class PatientVideoService {
@@ -16,6 +23,13 @@ export class PatientVideoService {
     private patientRepository: Repository<patient>,
     @InjectRepository(planing)
     private planingRepository: Repository<planing>,
+    @InjectRepository(PlanItem)
+    private planItemRepository: Repository<PlanItem>,
+    @InjectRepository(PtVideo)
+    private ptVideoRepository: Repository<PtVideo>,
+    @InjectRepository(pt)
+    private ptRepository: Repository<pt>,
+    private httpService: HttpService,
   ) {}
 
   async create(createPatientVideoDto: CreatePatientVideoDto, user_id: number, video_url: string) {
@@ -24,20 +38,62 @@ export class PatientVideoService {
       throw new NotFoundException('patient profile not found for this user');
     }
 
-    // ดึง pt_id จาก planing ถ้ามี planing_id
+    // 1. ดึง pt_id จาก planing ถ้ามี planing_id
     let pt_id: number | undefined = undefined;
     if (createPatientVideoDto.planing_id) {
       const plan = await this.planingRepository.findOne({ where: { id: createPatientVideoDto.planing_id } });
       if (plan) pt_id = plan.pt_id;
     }
 
-    const patientVideo = this.patientVideoRepository.create({
-      ...createPatientVideoDto,
-      patient_id: patientProfile.id,
-      pt_id,
-      video_url,
-    });
-    return this.patientVideoRepository.save(patientVideo);
+    // 2. บันทึก record ก่อน
+    const patientVideo = await this.patientVideoRepository.save(
+      this.patientVideoRepository.create({
+        ...createPatientVideoDto,
+        patient_id: patientProfile.id,
+        pt_id,
+        video_url,
+      }),
+    );
+
+    // 3. ดึง target_rom จาก pt_video (ผ่าน plan_item)
+    let target_rom: number | null = null;
+    if (createPatientVideoDto.planing_id) {
+      const planItem = await this.planItemRepository.findOne({
+        where: {
+          planing_id: createPatientVideoDto.planing_id,
+          body_part: createPatientVideoDto.body_part as any,
+        },
+      });
+      if (planItem?.pt_video_id) {
+        const ptVideo = await this.ptVideoRepository.findOne({ where: { id: planItem.pt_video_id } });
+        target_rom = ptVideo?.target_angle ? Number(ptVideo.target_angle) : null;
+      }
+    }
+
+    // 4. เรียก FastAPI วิเคราะห์
+    try {
+      const formData = new FormData();
+      formData.append('file', fs.createReadStream(video_url));
+      formData.append('body_part', createPatientVideoDto.body_part);
+      if (target_rom) formData.append('target_rom', target_rom.toString());
+
+      const aiResult = await this.httpService.axiosRef.post(
+        'http://localhost:8000/analyze',
+        formData,
+        { headers: formData.getHeaders() },
+      );
+
+      // 5. Update ผล AI ลง DB
+      await this.patientVideoRepository.update(patientVideo.id, {
+        ai_score: aiResult.data.ai_score,
+        angle_landmark: aiResult.data.angle_landmark,
+        analyzed_at: aiResult.data.analyzed_at,
+      });
+    } catch (error) {
+      console.error('FastAPI analyze failed:', error.message);
+    }
+
+    return this.patientVideoRepository.findOne({ where: { id: patientVideo.id } });
   }
 
   findAll() {
@@ -51,6 +107,27 @@ export class PatientVideoService {
   update(id: number, updatePatientVideoDto: UpdatePatientVideoDto) {
     return this.patientVideoRepository.update(id, updatePatientVideoDto);
   }
+
+  // ฟังก์ชันใหม่ — เฉพาะ PT review
+  async ptReview(id: number, user_id: number, pt_score: number, pt_review: string) {
+    // 1. ตรวจว่าเป็น PT จริง
+    const ptProfile = await this.ptRepository.findOne({ where: { user_id } });
+    if (!ptProfile) throw new NotFoundException('PT profile not found');
+
+    // 2. ตรวจว่า PT คนนี้รับผิดชอบ video นี้
+    const video = await this.patientVideoRepository.findOne({ where: { id } });
+    if (!video) throw new NotFoundException('Video not found');
+    if (video.pt_id !== ptProfile.id) throw new ForbiddenException('Not your patient');
+
+    // 3. Update score + review + timestamp
+    await this.patientVideoRepository.update(id, {
+        pt_score,
+        pt_review,
+        reviewed_at: new Date(),
+    });
+
+    return this.patientVideoRepository.findOne({ where: { id } });
+}
 
   async remove(id: number) {
     const patientVideo = await this.patientVideoRepository.findOneBy({id});

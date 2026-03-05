@@ -5,6 +5,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PtVideo } from './entities/pt_video.entity';
 import { pt } from 'src/pt/entities/pt.entity';
+import { HttpService } from '@nestjs/axios';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const FormData = require('form-data');
+import * as fs from 'fs';
 
 @Injectable()
 export class PtVideoService {
@@ -13,6 +17,7 @@ export class PtVideoService {
     private readonly PtVideoRepository: Repository<PtVideo>,
     @InjectRepository(pt)
     private readonly ptRepository: Repository<pt>,
+    private httpService: HttpService,
   ) {}
 
     async create(createPtVideoDto: CreatePtVideoDto, user_id: number, video_url: string) {
@@ -20,12 +25,38 @@ export class PtVideoService {
     if (!ptProfile) {
       throw new NotFoundException('PT profile not found for this user');
     }
-    const ptVideo = this.PtVideoRepository.create({
+
+    // 1. บันทึก record ก่อน
+    const ptVideo = await this.PtVideoRepository.save(
+      this.PtVideoRepository.create({
         ...createPtVideoDto,
-        pt_id: ptProfile.id,  
-        video_url,    
-    });
-    return this.PtVideoRepository.save(ptVideo);
+        pt_id: ptProfile.id,
+        video_url,
+      }),
+    );
+
+    // 2. เรียก FastAPI วิเคราะห์ → ได้ ROM → เก็บลง target_angle
+    try {
+      const formData = new FormData();
+      formData.append('file', fs.createReadStream(video_url));
+      formData.append('body_part', createPtVideoDto.body_part);
+
+      const aiResult = await this.httpService.axiosRef.post(
+        'http://localhost:8000/analyze',
+        formData,
+        { headers: formData.getHeaders() },
+      );
+
+      if (aiResult.data.rom) {
+        await this.PtVideoRepository.update(ptVideo.id, {
+          target_angle: aiResult.data.rom,
+        });
+      }
+    } catch (error) {
+      console.error('FastAPI analyze failed:', error.message);
+    }
+
+    return this.PtVideoRepository.findOne({ where: { id: ptVideo.id } });
 }
 
 

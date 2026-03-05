@@ -64,6 +64,14 @@ export class PatientVideoController {
     return this.patientVideoService.update(+id, updatePatientVideoDto);
   }
 
+  @Patch(':id/review')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  ptReview(@Param('id') id: number, @Request() req, @Body() body) {
+      return this.patientVideoService.ptReview(id, req.user.id, body.pt_score, body.pt_review);
+  }
+
+
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.patientVideoService.remove(+id);

@@ -58,3 +58,15 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # Uploads (Multer)
 /uploads
 /patient_uploads
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# AI Service - test videos & temp files
+/ai_service/*.mp4
+/ai_service/output.mp4
+/ai_service/temp_videos/
