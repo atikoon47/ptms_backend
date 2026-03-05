@@ -120,7 +120,7 @@ CREATE TABLE patient_video(
     pain_score INTEGER CHECK (pain_score BETWEEN 0 AND 10),
     
     -- AI Analysis Result
-    ai_score INTEGER,
+    ai_score DECIMAL,
     angle_landmark JSONB, -- mediapipe เก็บพิกัด 33 จุด + องศาที่วัดได้
     analyzed_at TIMESTAMP,
 
