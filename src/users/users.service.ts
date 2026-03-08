@@ -29,10 +29,12 @@ export class UsersService {
     return found;
   }
 
-  async update(id: number, updateUserDto: UpdateUserDto): Promise<user> {
-    const found = await this.findOne(id);
-    Object.assign(found, updateUserDto);
-    return await this.userRepository.save(found);
+  async update(id: number, updateUserDto: UpdateUserDto) {
+    const user = await this.userRepository.findOne({ where: { id } });
+    if (!user) {
+      throw new NotFoundException(`User #${id} not found`);
+    }
+    return await this.userRepository.update(id, updateUserDto);
   }
 
   async remove(id: number): Promise<void> {
