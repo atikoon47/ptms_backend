@@ -105,7 +105,7 @@ CREATE TABLE plan_item(
     body_part body_part_type NOT NULL,
     reps INTEGER DEFAULT 10,           -- จำนวนครั้ง
     sets INTEGER DEFAULT 3,            -- จำนวนเซ็ต
-    schedule VARCHAR(50),              -- เช่น 'Mon-Wed-Fri', 'Everyday'
+    schedule VARCHAR(50)               -- เช่น 'Mon-Wed-Fri', 'Everyday'
 );
 
 --  Patient Video 
@@ -114,7 +114,7 @@ CREATE TABLE patient_video(
     patient_id INTEGER REFERENCES patient(id) ON DELETE CASCADE,
     pt_id INTEGER REFERENCES pt(id), 
     planing_id INTEGER REFERENCES planing(id), -- refference planing (Optional)
-    
+    plan_item_id INTEGER REFERENCES plan_item(id),
     video_url VARCHAR(255) NOT NULL,
     body_part body_part_type NOT NULL,
     pain_score INTEGER CHECK (pain_score BETWEEN 0 AND 10),

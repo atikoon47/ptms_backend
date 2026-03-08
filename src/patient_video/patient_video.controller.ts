@@ -59,6 +59,10 @@ export class PatientVideoController {
     return this.patientVideoService.findOne(+id);
   }
 
+  @Get(':plan_item_id/progress')
+  progress(@Param('plan_item_id') plan_item_id: string) {
+    return this.patientVideoService.progressVideo(+plan_item_id);
+  }
   @Patch(':id')
   update(@Param('id') id: string, @Body() updatePatientVideoDto: UpdatePatientVideoDto) {
     return this.patientVideoService.update(+id, updatePatientVideoDto);

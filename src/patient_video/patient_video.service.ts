@@ -104,6 +104,26 @@ export class PatientVideoService {
     return this.patientVideoRepository.findOneBy({id});
   }
 
+
+  // progress of patient video by id
+  async progressVideo(plan_item_id: number) {
+    /*const progress = await this.patientVideoRepository.findOne({ where: { id } });
+    const ai_score = progress.ai_score;
+    const pt_score = progress.pt_score;
+    const progress_score = (ai_score + pt_score) / 2;
+    return progress_score;
+    const progress = await this.patientVideoRepository.findOne({ where: { id } });*/
+    const progress = await this.patientVideoRepository.createQueryBuilder('patient_video')
+    .select('DATE(patient_video.analyzed_at) AS analyze_date')
+    .addSelect('ROUND(AVG(patient_video.ai_score))::int', 'progress')
+    .where('patient_video.plan_item_id = :plan_item_id', { plan_item_id })
+    .groupBy('DATE(patient_video.analyzed_at)')
+    .orderBy('analyze_date')
+    .getRawMany();
+    return progress;
+
+  }
+  
   update(id: number, updatePatientVideoDto: UpdatePatientVideoDto) {
     return this.patientVideoRepository.update(id, updatePatientVideoDto);
   }

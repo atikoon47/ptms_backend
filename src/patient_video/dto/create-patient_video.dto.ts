@@ -10,6 +10,12 @@ export class CreatePatientVideoDto {
     @Transform(({ value }) => value === '' ? undefined : Number(value))
     planing_id?: number;
 
+    @ApiPropertyOptional()
+    @IsOptional()
+    @IsNumber()
+    @Transform(({ value }) => value === '' ? undefined : Number(value))
+    plan_item_id?: number;
+
     @ApiProperty({ enum: body_part_type })
     @IsNotEmpty()
     @IsEnum(body_part_type)

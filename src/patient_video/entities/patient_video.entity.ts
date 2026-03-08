@@ -1,8 +1,9 @@
 import { body_part_type } from "src/enum/body_part_type.enum"
 import { patient } from "src/patient/entities/patient.entity"
+import { PlanItem } from "src/plan_item/entities/plan_item.entity"
 import { planing } from "src/planing/entities/planing.entity"
 import { pt } from "src/pt/entities/pt.entity"
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm"
+import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn } from "typeorm"
 
 @Entity()
 export class PatientVideo {
@@ -18,6 +19,9 @@ export class PatientVideo {
         @Column({nullable: true})
         planing_id: number
     
+        @Column({nullable: true})
+        plan_item_id: number
+
         @Column()
         video_url: string
 
@@ -64,4 +68,8 @@ export class PatientVideo {
         @ManyToOne(() => planing)
         @JoinColumn({name: 'planing_id'})
         planing: planing
+
+        @ManyToOne(() => PlanItem)
+        @JoinColumn({name: 'plan_item_id'})
+        plan_item: PlanItem
 }

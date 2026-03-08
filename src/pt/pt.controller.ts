@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { PtService } from './pt.service';
 import { CreatePtDto } from './dto/create-pt.dto';
@@ -31,8 +31,12 @@ export class PtController {
   @ApiOperation({ summary: 'แก้ไขข้อมูลนักกายภาพ' })
   update(@Param('id') id: string, @Body() updatePtDto: UpdatePtDto) {
     return this.ptService.update(+id, updatePtDto);
-  }
-
+  }/*
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard)
+  update(@Param('id') id: string, @Body() dto, @Request() req) {
+    return this.ptService.update(+id, req.user.userId, dto);
+}*/
   @Delete(':id')
   @ApiOperation({ summary: 'ลบนักกายภาพ' })
   remove(@Param('id') id: string) {

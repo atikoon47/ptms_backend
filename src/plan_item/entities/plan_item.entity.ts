@@ -1,4 +1,5 @@
 import { body_part_type } from "src/enum/body_part_type.enum";
+import { PatientVideo } from "src/patient_video/entities/patient_video.entity";
 import { planing } from "src/planing/entities/planing.entity";
 import { PtVideo } from "src/pt_video/entities/pt_video.entity";
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
@@ -37,4 +38,5 @@ export class PlanItem {
     @ManyToOne(() => PtVideo)
     @JoinColumn({name: 'pt_video_id'})
     pt_video: PtVideo
+
     }
