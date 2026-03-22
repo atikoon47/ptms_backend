@@ -411,8 +411,8 @@ def calculate_ai_score(patient_rom: float, target_rom: float) -> dict:
 
     ratio = patient_rom / target_rom
 
-    if ratio > 110:
-        # เกิน 110% → ท่าผิด หรือขยับเพี้ยน
+    if ratio > 1.2:
+        # เกิน 120% → ท่าผิด หรือขยับเพี้ยน
         return {
             "ai_score": None,
             "warning": "ROM exceeds target by >20% - possible incorrect form"

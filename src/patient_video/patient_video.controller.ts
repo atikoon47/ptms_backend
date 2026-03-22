@@ -10,6 +10,7 @@ import {
   UseInterceptors,
   UploadedFile,
   Request,
+  Query,
 } from '@nestjs/common';
 import { PatientVideoService } from './patient_video.service';
 import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
@@ -78,16 +79,24 @@ export class PatientVideoController {
     @Request() req,
   ) {
     const user_id = req.user.userId;
+    // Convert relative path to absolute path for FastAPI
+    const absolutePath = require('path').resolve(file.path);
     return this.patientVideoService.create(
       createPatientVideoDto,
       user_id,
-      file.path,
+      absolutePath,
     );
   }
 
   @Get()
-  findAll() {
-    return this.patientVideoService.findAll();
+  findAll(
+    @Query('patient_id') patientId?: string,
+    @Query('pt_id') ptId?: string,
+  ) {
+    return this.patientVideoService.findAll(
+      patientId ? +patientId : undefined,
+      ptId ? +ptId : undefined,
+    );
   }
 
   @Get(':id')

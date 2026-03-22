@@ -35,6 +35,12 @@ export class PatientController {
     return this.patientService.findOne(+id);
   }
 
+  @Get(':id/with-videos')
+  @ApiOperation({ summary: 'ดึงข้อมูลผู้ป่วยพร้อมวิดีโอ (สำหรับ PT)' })
+  findOneWithVideos(@Param('id') id: string) {
+    return this.patientService.findOneWithVideos(+id);
+  }
+
   @Patch(':id')
   @ApiOperation({ summary: 'แก้ไขข้อมูลผู้ป่วย' })
   update(@Param('id') id: string, @Body() updatePatientDto: UpdatePatientDto) {

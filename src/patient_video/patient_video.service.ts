@@ -96,11 +96,23 @@ export class PatientVideoService {
       if (target_rom) formData.append('target_rom', target_rom.toString());
 
       const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
+      
+      // Debug log
+      console.log('[PatientVideo] Calling FastAPI analyze:', {
+        aiServiceUrl,
+        video_path: video_url,
+        body_part: createPatientVideoDto.body_part,
+        target_rom,
+      });
+      
       const aiResult = await this.httpService.axiosRef.post(
         `${aiServiceUrl}/analyze`,
         formData,
         { headers: formData.getHeaders() },
       );
+
+      // Debug log
+      console.log('[PatientVideo] FastAPI result:', aiResult.data);
 
       // 5. Update ผล AI ลง DB
       await this.patientVideoRepository.update(patientVideo.id, {
@@ -109,7 +121,11 @@ export class PatientVideoService {
         analyzed_at: aiResult.data.analyzed_at,
       });
     } catch (error) {
-      console.error('FastAPI analyze failed:', error.message);
+      console.error('FastAPI analyze failed:', {
+        message: error.message,
+        response: error.response?.data,
+        status: error.response?.status,
+      });
       // Store error info for debugging
       await this.patientVideoRepository.update(patientVideo.id, {
         ai_score: undefined,
@@ -122,8 +138,11 @@ export class PatientVideoService {
     });
   }
 
-  findAll() {
-    return this.patientVideoRepository.find();
+  findAll(patientId?: number, ptId?: number) {
+    const where: Record<string, any> = {};
+    if (patientId) where.patient_id = patientId;
+    if (ptId) where.pt_id = ptId;
+    return this.patientVideoRepository.find({ where });
   }
 
   findOne(id: number) {

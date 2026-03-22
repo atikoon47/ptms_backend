@@ -76,7 +76,9 @@ export class PtVideoController {
     @Request() req,
   ) {
     const user_id = req.user.userId;
-    return this.ptVideoService.create(dto, user_id, file.path);
+    // Convert relative path to absolute path for FastAPI
+    const absolutePath = require('path').resolve(file.path);
+    return this.ptVideoService.create(dto, user_id, absolutePath);
   }
 
   @Get()

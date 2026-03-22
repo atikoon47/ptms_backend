@@ -36,27 +36,39 @@ async def analyze(
     รับวิดีโอ + body_part → วิเคราะห์ด้วย MediaPipe
     ถ้ามี target_rom → คำนวณ ai_score เทียบกับ PT video
     """
+    import traceback
+    
     # ตรวจว่าเป็นไฟล์วิดีโอ
     if file.content_type and not file.content_type.startswith("video/"):
         raise HTTPException(status_code=400, detail="File must be a video")
 
     temp_path = f"./temp_videos/{file.filename}"
-    with open(temp_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-
+    print(f"[FastAPI] Saving file to: {temp_path}")
+    
     try:
+        with open(temp_path, "wb") as f:
+            shutil.copyfileobj(file.file, f)
+        print(f"[FastAPI] File saved successfully")
+
+        print(f"[FastAPI] Calling analyze_video with path={temp_path}, body_part={body_part}")
         result = analyze_video(temp_path, body_part)
+        print(f"[FastAPI] analyze_video result: {result}")
 
         # ถ้ามี target_rom → คำนวณ ai_score
         if target_rom and result.get("rom"):
+            print(f"[FastAPI] Calculating ai_score with rom={result['rom']}, target_rom={target_rom}")
             score = calculate_ai_score(result["rom"], target_rom)
             result["ai_score"] = score["ai_score"]
             result["warning"] = score["warning"]
+            print(f"[FastAPI] ai_score result: {score}")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        error_trace = traceback.format_exc()
+        print(f"[FastAPI] Error: {error_trace}")
+        raise HTTPException(status_code=500, detail=f"{str(e)}\n\n{error_trace}")
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
+            print(f"[FastAPI] Cleaned up temp file")
 
     return result
 
