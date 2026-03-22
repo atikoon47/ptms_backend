@@ -23,12 +23,17 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import { diskStorage } from 'multer';
-import { extname } from 'path';
+import { extname, join } from 'path';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { v4 as uuidv4 } from 'uuid';
+import { ConfigService } from '@nestjs/config';
+
 @Controller('patient-video')
 export class PatientVideoController {
-  constructor(private readonly patientVideoService: PatientVideoService) {}
+  constructor(
+    private readonly patientVideoService: PatientVideoService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Post()
   @UseGuards(JwtAuthGuard)
@@ -65,7 +70,11 @@ export class PatientVideoController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
-        destination: './patient_uploads/patient_video',
+        destination: (req, file, callback) => {
+          // ใช้ absolute path แทน relative path
+          const uploadPath = join(process.cwd(), 'patient_uploads', 'patient_video');
+          callback(null, uploadPath);
+        },
         filename: (req, file, callback) => {
           const uniqueFileName = uuidv4() + extname(file.originalname);
           callback(null, uniqueFileName);
@@ -79,12 +88,13 @@ export class PatientVideoController {
     @Request() req,
   ) {
     const user_id = req.user.userId;
-    // Convert relative path to absolute path for FastAPI
-    const absolutePath = require('path').resolve(file.path);
+    // ใช้ absolute path สำหรับ file system
+    const filePath = join(process.cwd(), 'patient_uploads', 'patient_video', file.filename);
+    
     return this.patientVideoService.create(
       createPatientVideoDto,
       user_id,
-      absolutePath,
+      filePath,
     );
   }
 
@@ -126,6 +136,14 @@ export class PatientVideoController {
       body.pt_score,
       body.pt_review,
     );
+  }
+
+  @Post(':id/reanalyze')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Re-analyze video with AI (for testing)' })
+  async reanalyze(@Param('id') id: number) {
+    return this.patientVideoService.reanalyze(id);
   }
 
   @Delete(':id')

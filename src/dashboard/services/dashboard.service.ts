@@ -134,11 +134,34 @@ export class DashboardService {
         const lastUpload =
           allPatientVideos[0]?.upload_date?.toISOString() ?? null;
 
+        // Determine status based on videos
+        // - no_videos: patient has no videos yet
+        // - pending: has at least one video without pt_score
+        // - reviewed: all videos have been reviewed (have pt_score)
+        let status: 'no_videos' | 'pending' | 'reviewed';
+        if (allPatientVideos.length === 0) {
+          status = 'no_videos';
+        } else if (allPatientVideos.some(v => v.pt_score === null || v.pt_score === undefined)) {
+          status = 'pending';
+        } else {
+          status = 'reviewed';
+        }
+        
+        // Calculate average pain level for risk assessment
+        const painScores = allPatientVideos
+          .filter(v => v.pain_score !== null && v.pain_score !== undefined)
+          .map(v => v.pain_score as number);
+        const avgPain = painScores.length > 0 
+          ? painScores.reduce((sum, pain) => sum + pain, 0) / painScores.length 
+          : null;
+
         return {
           patient_id: patientProfile.id,
           name: patientProfile.full_name ?? 'ไม่ทราบชื่อ',
           latest_qom: latestQom,
           last_upload: lastUpload,
+          status,
+          avg_pain: avgPain,
         };
       }),
     );

@@ -389,6 +389,88 @@ def analyze_video(video_path: str, body_part: str, display: bool = False) -> dic
             "frames": frame_snapshots,
         },
         "analyzed_at": datetime.utcnow().isoformat(),
+        "criteria_scores": calculate_criteria_scores(all_angles, frame_snapshots),
+    }
+
+
+# ===========================
+# 5.5 คำนวณคะแนนรายข้อ (Criteria Scores)
+# ===========================
+def calculate_criteria_scores(all_angles: list, frames: list) -> dict:
+    """
+    คำนวณคะแนนรายข้อจากข้อมูลการเคลื่อนไหว
+    
+    Returns:
+        {
+            "form_accuracy": float (0-100),
+            "smoothness": float (0-100),
+            "balance": float (0-100),
+            "consistency": float (0-100)
+        }
+    """
+    if not all_angles or len(all_angles) < 2:
+        return {
+            "form_accuracy": 0,
+            "smoothness": 0,
+            "balance": 0,
+            "consistency": 0,
+        }
+    
+    # 1. Form Accuracy - ความถูกต้องของท่าทาง (เทียบกับ ROM ที่คาดหวัง)
+    # สมมติว่า ROM ที่เหมาะสมคือ 80-120 องศาสำหรับส่วนใหญ่
+    max_angle = max(all_angles)
+    min_angle = min(all_angles)
+    rom = max_angle - min_angle
+    
+    # ROM ที่เหมาะสม: 60-150 องศา (ให้คะแนนสูงสุดที่ 80-120)
+    if 60 <= rom <= 150:
+        form_accuracy = min(100, 70 + (rom - 60) * 0.6)
+    else:
+        form_accuracy = max(30, 100 - abs(rom - 100) * 0.8)
+    
+    # 2. Smoothness - ความนุ่มนวล (วัดจากความแปรปรวนของมุม)
+    if len(all_angles) > 1:
+        angle_changes = [abs(all_angles[i+1] - all_angles[i]) for i in range(len(all_angles)-1)]
+        avg_change = sum(angle_changes) / len(angle_changes)
+        # การเปลี่ยนแปลงที่นุ่มนวล: 2-15 องศาต่อเฟรม
+        if 2 <= avg_change <= 15:
+            smoothness = min(100, 90 - (avg_change - 2) * 2)
+        else:
+            smoothness = max(20, 100 - avg_change * 3)
+    else:
+        smoothness = 50
+    
+    # 3. Balance - การทรงตัว (เปรียบเทียบซ้าย-ขวา)
+    if frames and len(frames) > 0:
+        left_angles = [f.get('left_angle', 0) for f in frames if f.get('left_angle')]
+        right_angles = [f.get('right_angle', 0) for f in frames if f.get('right_angle')]
+        
+        if left_angles and right_angles:
+            avg_left = sum(left_angles) / len(left_angles)
+            avg_right = sum(right_angles) / len(right_angles)
+            # ความแตกต่างซ้าย-ขวา น้อยกว่า 10 องศา = ดี
+            diff = abs(avg_left - avg_right)
+            balance = max(30, 100 - diff * 4)
+        else:
+            balance = 70  # Default if only one side detected
+    else:
+        balance = 70
+    
+    # 4. Consistency - ความสม่ำเสมอ (วัดจาก standard deviation)
+    if len(all_angles) > 2:
+        mean_angle = sum(all_angles) / len(all_angles)
+        variance = sum((x - mean_angle) ** 2 for x in all_angles) / len(all_angles)
+        std_dev = math.sqrt(variance)
+        # STD ต่ำ (< 15) = สม่ำเสมอ
+        consistency = max(30, 100 - std_dev * 2.5)
+    else:
+        consistency = 70
+    
+    return {
+        "form_accuracy": round(form_accuracy, 1),
+        "smoothness": round(smoothness, 1),
+        "balance": round(balance, 1),
+        "consistency": round(consistency, 1),
     }
 
 
