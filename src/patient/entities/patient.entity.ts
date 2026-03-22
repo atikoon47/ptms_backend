@@ -10,7 +10,7 @@ import { gender_type } from '../enums/gender_type.enum';
 import { user } from 'src/users/entities/user.entity';
 import { planing } from 'src/planing/entities/planing.entity';
 
-@Entity()
+@Entity('patient')
 export class patient {
   @PrimaryGeneratedColumn()
   id: number;

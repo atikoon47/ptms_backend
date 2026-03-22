@@ -112,32 +112,18 @@ export class DashboardService {
       where: { pt_id: ptId, pt_score: IsNull() },
     });
 
-    // ดึงวิดีโอทั้งหมดที่นักกายภาพคนนี้ดูแล
-    const patientVideos = await this.patientVideoRepository.find({
-      where: { pt_id: ptId },
-      relations: ['patient', 'patient.user'],
-      order: { upload_date: 'DESC' },
-    });
-
-    // จัดกลุ่มวิดีโอตามคนไข้ (เอาวิดีโอล่าสุดของแต่ละคน)
-    const uniquePatients = new Map<number, (typeof patientVideos)[0]>();
-    patientVideos.forEach((video) => {
-      if (!uniquePatients.has(video.patient_id)) {
-        uniquePatients.set(video.patient_id, video);
-      }
+    // สำหรับแอปพลิเคชัน MVP/Prototype: ให้นักกายภาพเห็นคนไข้ทุกคนในระบบ
+    // เพื่อที่จะได้สามารถคลิกเข้าไปจ่าย Plan หรือจัดการได้ 
+    const allPatients = await this.patientRepository.find({
+      relations: ['user'],
     });
 
     // สร้างสรุปข้อมูลคนไข้แต่ละคน
     const patientsSummary = await Promise.all(
-      Array.from(uniquePatients.values()).map(async (video) => {
-        const patientProfile = await this.patientRepository.findOne({
-          where: { id: video.patient_id },
-          relations: ['user'],
-        });
-
+      allPatients.map(async (patientProfile) => {
         // ดึงวิดีโอทั้งหมดของคนไข้คนนั้นเพื่อหาคะแนนล่าสุด
         const allPatientVideos = await this.patientVideoRepository.find({
-          where: { patient_id: video.patient_id },
+          where: { patient_id: patientProfile.id },
           order: { upload_date: 'DESC' },
         });
 
@@ -149,8 +135,8 @@ export class DashboardService {
           allPatientVideos[0]?.upload_date?.toISOString() ?? null;
 
         return {
-          patient_id: video.patient_id,
-          name: patientProfile?.full_name ?? 'ไม่ทราบชื่อ',
+          patient_id: patientProfile.id,
+          name: patientProfile.full_name ?? 'ไม่ทราบชื่อ',
           latest_qom: latestQom,
           last_upload: lastUpload,
         };
@@ -159,7 +145,7 @@ export class DashboardService {
 
     return {
       pending_reviews: pendingReviewsCount,
-      total_patients: uniquePatients.size,
+      total_patients: allPatients.length,
       patients_summary: patientsSummary,
     };
   }

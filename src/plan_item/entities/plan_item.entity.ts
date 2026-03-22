@@ -10,7 +10,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-@Entity()
+@Entity('plan_item')
 export class PlanItem {
   @PrimaryGeneratedColumn()
   id: number;

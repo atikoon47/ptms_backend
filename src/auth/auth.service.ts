@@ -75,6 +75,7 @@ export class AuthService {
   async login(signinDto: SigninDto) {
     const user = await this.authRepository.findOne({
       where: { username: signinDto.username },
+      relations: ['pt', 'patient'],
     });
     const isMatch = await bcrypt.compare(
       signinDto.password,
@@ -88,11 +89,14 @@ export class AuthService {
       username: user.username,
       role: user.user_role,
     };
-    return {
+    const response: Record<string, unknown> = {
       access_token: await this.jwtService.signAsync(payload),
       token_type: 'Bearer',
       role: user.user_role,
       user_id: user.id,
     };
+    if (user.patient?.id) response.patient_id = user.patient.id;
+    if (user.pt?.id) response.pt_id = user.pt.id;
+    return response;
   }
 }

@@ -11,7 +11,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-@Entity()
+@Entity('pt_video')
 export class PtVideo {
   @PrimaryGeneratedColumn()
   id: number;

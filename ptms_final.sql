@@ -136,12 +136,12 @@ CREATE TABLE patient_video(
 -- MOCK DATA (Sample Data)
 -- ============================================================
 
--- 6.1 Insert USERS 
+-- 6.1 Insert USERS (password: Password123! for all)
 INSERT INTO users (username, password_hash, user_role, email) VALUES
-('admin', 'hash_admin_123', 'Admin', NULL),
-('dr_somchai', 'hash_pt_456', 'PT', 'somchai@clinic.com'),
-('asst_jane', 'hash_team_789', 'Team PT', NULL),
-('grandpa_bob', 'hash_patient_001', 'Patient', 'bob.smith@email.com');
+('admin', '$2b$10$Iwz/.rQzCSB14FezIOY7lO7obMZwfiqnJ.INpAiYdQ.gFdNnjC7MO', 'Admin', 'admin@ptms.local'),
+('dr_somchai', '$2b$10$Iwz/.rQzCSB14FezIOY7lO7obMZwfiqnJ.INpAiYdQ.gFdNnjC7MO', 'PT', 'somchai@clinic.com'),
+('asst_jane', '$2b$10$Iwz/.rQzCSB14FezIOY7lO7obMZwfiqnJ.INpAiYdQ.gFdNnjC7MO', 'Team PT', 'jane@ptms.local'),
+('patient_bob', '$2b$10$Iwz/.rQzCSB14FezIOY7lO7obMZwfiqnJ.INpAiYdQ.gFdNnjC7MO', 'Patient', 'bob.smith@email.com');
 
 -- 6.2 Insert PROFILES
 -- PT Profile

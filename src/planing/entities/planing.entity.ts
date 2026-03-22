@@ -11,7 +11,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-@Entity()
+@Entity('planing')
 export class planing {
   @PrimaryGeneratedColumn()
   id: number;

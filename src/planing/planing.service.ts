@@ -40,21 +40,21 @@ export class PlaningService {
 
   async findAll() {
     return await this.planingRepository.find({
-      relations: ['plan_items', 'pt', 'patient'],
+      relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
     });
   }
 
   async findByPatientId(patientId: number) {
     return await this.planingRepository.find({
       where: { patient_id: patientId },
-      relations: ['plan_items', 'pt', 'patient'],
+      relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
     });
   }
 
   findOne(id: number) {
     return this.planingRepository.findOne({
       where: { id },
-      relations: ['plan_items', 'pt', 'patient'],
+      relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
     });
   }
 

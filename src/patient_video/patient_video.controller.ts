@@ -113,7 +113,7 @@ export class PatientVideoController {
   ptReview(@Param('id') id: number, @Request() req, @Body() body) {
     return this.patientVideoService.ptReview(
       id,
-      req.user.id,
+      req.user.userId,
       body.pt_score,
       body.pt_review,
     );

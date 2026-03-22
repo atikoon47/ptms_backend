@@ -13,7 +13,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-@Entity()
+@Entity('patient_video')
 export class PatientVideo {
   @PrimaryGeneratedColumn()
   id: number;

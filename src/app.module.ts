@@ -41,7 +41,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
         PlanItem,
         PatientVideo,
       ],
-      synchronize: false,
+      synchronize: false, // Tables already created via SQL - disable auto-sync
     }),
     UsersModule,
     PtModule,
