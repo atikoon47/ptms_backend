@@ -1,75 +1,81 @@
-import { body_part_type } from "src/enum/body_part_type.enum"
-import { patient } from "src/patient/entities/patient.entity"
-import { PlanItem } from "src/plan_item/entities/plan_item.entity"
-import { planing } from "src/planing/entities/planing.entity"
-import { pt } from "src/pt/entities/pt.entity"
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn } from "typeorm"
+import { body_part_type } from 'src/enum/body_part_type.enum';
+import { patient } from 'src/patient/entities/patient.entity';
+import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
+import { planing } from 'src/planing/entities/planing.entity';
+import { pt } from 'src/pt/entities/pt.entity';
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
 
 @Entity()
 export class PatientVideo {
-        @PrimaryGeneratedColumn()
-        id: number
-    
-        @Column()
-        patient_id: number
-    
-        @Column({nullable: true})
-        pt_id: number
-    
-        @Column({nullable: true})
-        planing_id: number
-    
-        @Column({nullable: true})
-        plan_item_id: number
+  @PrimaryGeneratedColumn()
+  id: number;
 
-        @Column()
-        video_url: string
+  @Column()
+  patient_id: number;
 
-        @Column({
-            type: 'enum',
-            enum: body_part_type
-        })
-        body_part: body_part_type
+  @Column({ nullable: true })
+  pt_id: number;
 
-        @Column({nullable: true})
-        pain_score: number
+  @Column({ nullable: true })
+  planing_id: number;
 
-        @Column({nullable: true})
-        ai_score: number
+  @Column({ nullable: true })
+  plan_item_id: number;
 
-        @Column({type: 'jsonb',
-            nullable: true
-        })
-        angle_landmark: JSON
-    
-        @Column({ type: 'timestamp', nullable: true })
-        analyzed_at: Date
+  @Column()
+  video_url: string;
 
-        @Column({nullable: true})
-        pt_score: number
-    
-        @Column({nullable: true})
-        pt_review: string
+  @Column({
+    type: 'enum',
+    enum: body_part_type,
+  })
+  body_part: body_part_type;
 
-        @Column({ type: 'timestamp', nullable: true })
-        reviewed_at: Date
+  @Column({ nullable: true })
+  pain_score: number;
 
-        @CreateDateColumn({ nullable: true })
-        upload_date: Date
+  @Column({ nullable: true })
+  ai_score: number;
 
-        @ManyToOne(() => patient)
-        @JoinColumn({name: 'patient_id'})
-        patient: patient
+  @Column({ type: 'jsonb', nullable: true })
+  angle_landmark: JSON;
 
-        @ManyToOne(() => pt)
-        @JoinColumn({name: 'pt_id'})
-        pt: pt
+  @Column({ type: 'timestamp', nullable: true })
+  analyzed_at: Date;
 
-        @ManyToOne(() => planing)
-        @JoinColumn({name: 'planing_id'})
-        planing: planing
+  @Column({ nullable: true })
+  pt_score: number;
 
-        @ManyToOne(() => PlanItem)
-        @JoinColumn({name: 'plan_item_id'})
-        plan_item: PlanItem
+  @Column({ nullable: true })
+  pt_review: string;
+
+  @Column({ type: 'timestamp', nullable: true })
+  reviewed_at: Date;
+
+  @CreateDateColumn({ nullable: true })
+  upload_date: Date;
+
+  @ManyToOne(() => patient)
+  @JoinColumn({ name: 'patient_id' })
+  patient: patient;
+
+  @ManyToOne(() => pt)
+  @JoinColumn({ name: 'pt_id' })
+  pt: pt;
+
+  @ManyToOne(() => planing)
+  @JoinColumn({ name: 'planing_id' })
+  planing: planing;
+
+  @ManyToOne(() => PlanItem)
+  @JoinColumn({ name: 'plan_item_id' })
+  plan_item: PlanItem;
 }

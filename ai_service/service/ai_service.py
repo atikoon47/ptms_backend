@@ -1,16 +1,89 @@
 import cv2
 import mediapipe as mp
+from mediapipe.tasks import python
+from mediapipe.tasks.python import vision
 import numpy as np
 import math
 import os
 from datetime import datetime
 
 # ===========================
-# 1. Initialize MediaPipe
+# 1. Initialize MediaPipe Pose Landmarker (New Task API v0.10+)
 # ===========================
-mp_pose = mp.solutions.pose
-mp_drawing = mp.solutions.drawing_utils
-mp_drawing_styles = mp.solutions.drawing_styles
+# Model path - download from: https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+MODEL_PATH = os.path.join(os.path.dirname(__file__), '..', 'models', 'pose_landmarker_lite.task')
+
+# Check if model exists
+if not os.path.exists(MODEL_PATH):
+    raise FileNotFoundError(
+        f"Pose landmarker model not found at {MODEL_PATH}. "
+        "Please download from: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+    )
+
+base_options = python.BaseOptions(model_asset_path=MODEL_PATH)
+options = vision.PoseLandmarkerOptions(
+    base_options=base_options,
+    running_mode=mp.tasks.vision.RunningMode.VIDEO,
+    min_pose_detection_confidence=0.5,
+    min_pose_presence_confidence=0.5,
+    min_tracking_confidence=0.5
+)
+pose_landmarker = vision.PoseLandmarker.create_from_options(options)
+
+# Landmark indices (33 landmarks: 0-32)
+# https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker
+class PoseLandmarkIndex:
+    """Pose landmark indices for MediaPipe 0.10+"""
+    NOSE = 0
+    LEFT_EYE_INNER = 1
+    LEFT_EYE = 2
+    LEFT_EYE_OUTER = 3
+    RIGHT_EYE_INNER = 4
+    RIGHT_EYE = 5
+    RIGHT_EYE_OUTER = 6
+    LEFT_EAR = 7
+    RIGHT_EAR = 8
+    MOUTH_LEFT = 9
+    MOUTH_RIGHT = 10
+    LEFT_SHOULDER = 11
+    RIGHT_SHOULDER = 12
+    LEFT_ELBOW = 13
+    RIGHT_ELBOW = 14
+    LEFT_WRIST = 15
+    RIGHT_WRIST = 16
+    LEFT_PINKY = 17
+    RIGHT_PINKY = 18
+    LEFT_INDEX = 19
+    RIGHT_INDEX = 20
+    LEFT_THUMB = 21
+    RIGHT_THUMB = 22
+    LEFT_HIP = 23
+    RIGHT_HIP = 24
+    LEFT_KNEE = 25
+    RIGHT_KNEE = 26
+    LEFT_ANKLE = 27
+    RIGHT_ANKLE = 28
+    LEFT_HEEL = 29
+    RIGHT_HEEL = 30
+    LEFT_FOOT_INDEX = 31
+    RIGHT_FOOT_INDEX = 32
+
+
+# Pose connections (from original MediaPipe solutions)
+POSE_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 7),
+    (0, 4), (4, 5), (5, 6), (6, 8),
+    (9, 10),
+    (11, 12),
+    (11, 13), (13, 15),
+    (12, 14), (14, 16),
+    (15, 17), (17, 19), (19, 21), (15, 21),
+    (16, 18), (18, 20), (20, 22), (16, 22),
+    (11, 23), (12, 24),
+    (23, 24),
+    (23, 25), (25, 27), (27, 29), (29, 31),
+    (24, 26), (26, 28), (28, 30), (30, 32),
+]
 
 
 # ===========================
@@ -39,83 +112,100 @@ def calculate_angle(a, b, c):
 # แต่ละข้างมี 3 จุด: [จุด A, จุดกลาง(ข้อต่อ), จุด C]
 BODY_PART_LANDMARKS = {
     "Elbow": {
-        "left":  [mp_pose.PoseLandmark.LEFT_SHOULDER,
-                  mp_pose.PoseLandmark.LEFT_ELBOW,
-                  mp_pose.PoseLandmark.LEFT_WRIST],
-        "right": [mp_pose.PoseLandmark.RIGHT_SHOULDER,
-                  mp_pose.PoseLandmark.RIGHT_ELBOW,
-                  mp_pose.PoseLandmark.RIGHT_WRIST],
+        "left":  [PoseLandmarkIndex.LEFT_SHOULDER,
+                  PoseLandmarkIndex.LEFT_ELBOW,
+                  PoseLandmarkIndex.LEFT_WRIST],
+        "right": [PoseLandmarkIndex.RIGHT_SHOULDER,
+                  PoseLandmarkIndex.RIGHT_ELBOW,
+                  PoseLandmarkIndex.RIGHT_WRIST],
     },
     "Shoulder": {
-        "left":  [mp_pose.PoseLandmark.LEFT_ELBOW,
-                  mp_pose.PoseLandmark.LEFT_SHOULDER,
-                  mp_pose.PoseLandmark.LEFT_HIP],
-        "right": [mp_pose.PoseLandmark.RIGHT_ELBOW,
-                  mp_pose.PoseLandmark.RIGHT_SHOULDER,
-                  mp_pose.PoseLandmark.RIGHT_HIP],
+        "left":  [PoseLandmarkIndex.LEFT_ELBOW,
+                  PoseLandmarkIndex.LEFT_SHOULDER,
+                  PoseLandmarkIndex.LEFT_HIP],
+        "right": [PoseLandmarkIndex.RIGHT_ELBOW,
+                  PoseLandmarkIndex.RIGHT_SHOULDER,
+                  PoseLandmarkIndex.RIGHT_HIP],
     },
     "Knee": {
-        "left":  [mp_pose.PoseLandmark.LEFT_HIP,
-                  mp_pose.PoseLandmark.LEFT_KNEE,
-                  mp_pose.PoseLandmark.LEFT_ANKLE],
-        "right": [mp_pose.PoseLandmark.RIGHT_HIP,
-                  mp_pose.PoseLandmark.RIGHT_KNEE,
-                  mp_pose.PoseLandmark.RIGHT_ANKLE],
+        "left":  [PoseLandmarkIndex.LEFT_HIP,
+                  PoseLandmarkIndex.LEFT_KNEE,
+                  PoseLandmarkIndex.LEFT_ANKLE],
+        "right": [PoseLandmarkIndex.RIGHT_HIP,
+                  PoseLandmarkIndex.RIGHT_KNEE,
+                  PoseLandmarkIndex.RIGHT_ANKLE],
     },
     "Hip": {
-        "left":  [mp_pose.PoseLandmark.LEFT_SHOULDER,
-                  mp_pose.PoseLandmark.LEFT_HIP,
-                  mp_pose.PoseLandmark.LEFT_KNEE],
-        "right": [mp_pose.PoseLandmark.RIGHT_SHOULDER,
-                  mp_pose.PoseLandmark.RIGHT_HIP,
-                  mp_pose.PoseLandmark.RIGHT_KNEE],
+        "left":  [PoseLandmarkIndex.LEFT_SHOULDER,
+                  PoseLandmarkIndex.LEFT_HIP,
+                  PoseLandmarkIndex.LEFT_KNEE],
+        "right": [PoseLandmarkIndex.RIGHT_SHOULDER,
+                  PoseLandmarkIndex.RIGHT_HIP,
+                  PoseLandmarkIndex.RIGHT_KNEE],
     },
     "Ankle": {
-        "left":  [mp_pose.PoseLandmark.LEFT_KNEE,
-                  mp_pose.PoseLandmark.LEFT_ANKLE,
-                  mp_pose.PoseLandmark.LEFT_FOOT_INDEX],
-        "right": [mp_pose.PoseLandmark.RIGHT_KNEE,
-                  mp_pose.PoseLandmark.RIGHT_ANKLE,
-                  mp_pose.PoseLandmark.RIGHT_FOOT_INDEX],
+        "left":  [PoseLandmarkIndex.LEFT_KNEE,
+                  PoseLandmarkIndex.LEFT_ANKLE,
+                  PoseLandmarkIndex.LEFT_FOOT_INDEX],
+        "right": [PoseLandmarkIndex.RIGHT_KNEE,
+                  PoseLandmarkIndex.RIGHT_ANKLE,
+                  PoseLandmarkIndex.RIGHT_FOOT_INDEX],
     },
     "Wrist": {
-        "left":  [mp_pose.PoseLandmark.LEFT_ELBOW,
-                  mp_pose.PoseLandmark.LEFT_WRIST,
-                  mp_pose.PoseLandmark.LEFT_INDEX],
-        "right": [mp_pose.PoseLandmark.RIGHT_ELBOW,
-                  mp_pose.PoseLandmark.RIGHT_WRIST,
-                  mp_pose.PoseLandmark.RIGHT_INDEX],
+        "left":  [PoseLandmarkIndex.LEFT_ELBOW,
+                  PoseLandmarkIndex.LEFT_WRIST,
+                  PoseLandmarkIndex.LEFT_INDEX],
+        "right": [PoseLandmarkIndex.RIGHT_ELBOW,
+                  PoseLandmarkIndex.RIGHT_WRIST,
+                  PoseLandmarkIndex.RIGHT_INDEX],
     },
     "Neck": {
-        "left":  [mp_pose.PoseLandmark.LEFT_SHOULDER,
-                  mp_pose.PoseLandmark.NOSE,
-                  mp_pose.PoseLandmark.LEFT_EAR],
-        "right": [mp_pose.PoseLandmark.RIGHT_SHOULDER,
-                  mp_pose.PoseLandmark.NOSE,
-                  mp_pose.PoseLandmark.RIGHT_EAR],
+        "left":  [PoseLandmarkIndex.LEFT_SHOULDER,
+                  PoseLandmarkIndex.NOSE,
+                  PoseLandmarkIndex.LEFT_EAR],
+        "right": [PoseLandmarkIndex.RIGHT_SHOULDER,
+                  PoseLandmarkIndex.NOSE,
+                  PoseLandmarkIndex.RIGHT_EAR],
     },
     "Trunk": {
-        "left":  [mp_pose.PoseLandmark.LEFT_SHOULDER,
-                  mp_pose.PoseLandmark.LEFT_HIP,
-                  mp_pose.PoseLandmark.LEFT_KNEE],
-        "right": [mp_pose.PoseLandmark.RIGHT_SHOULDER,
-                  mp_pose.PoseLandmark.RIGHT_HIP,
-                  mp_pose.PoseLandmark.RIGHT_KNEE],
+        "left":  [PoseLandmarkIndex.LEFT_SHOULDER,
+                  PoseLandmarkIndex.LEFT_HIP,
+                  PoseLandmarkIndex.LEFT_KNEE],
+        "right": [PoseLandmarkIndex.RIGHT_SHOULDER,
+                  PoseLandmarkIndex.RIGHT_HIP,
+                  PoseLandmarkIndex.RIGHT_KNEE],
     },
 }
 
 
 # ===========================
-# 4. วาดมุมบน frame (สำหรับ display mode)
+# 4. Custom drawing functions (replacement for deprecated solutions.drawing_utils)
 # ===========================
+def draw_pose_skeleton(frame, landmarks, w, h):
+    """
+    Draw pose skeleton on frame using custom implementation
+    (replacement for deprecated mp.solutions.drawing_utils.draw_landmarks)
+    """
+    for start_idx, end_idx in POSE_CONNECTIONS:
+        if start_idx < len(landmarks) and end_idx < len(landmarks):
+            start_point = (int(landmarks[start_idx].x * w), int(landmarks[start_idx].y * h))
+            end_point = (int(landmarks[end_idx].x * w), int(landmarks[end_idx].y * h))
+            cv2.line(frame, start_point, end_point, (0, 255, 0), 2)
+    
+    # Draw all landmark points
+    for landmark in landmarks:
+        point = (int(landmark.x * w), int(landmark.y * h))
+        cv2.circle(frame, point, 4, (0, 255, 255), -1)
+
+
 def draw_angle_on_frame(frame, landmarks, lm_list, angle, color, label, w, h):
     """
     วาด 3 จุด + เส้นเชื่อม + แสดงมุมบน frame
     color: สี BGR เช่น (0,255,0)=เขียว
     label: "L" หรือ "R"
     """
-    def to_pixel(landmark_enum):
-        p = landmarks[landmark_enum.value]
+    def to_pixel(landmark_idx):
+        p = landmarks[landmark_idx]
         return (int(p.x * w), int(p.y * h))
 
     pt_a = to_pixel(lm_list[0])
@@ -138,11 +228,11 @@ def draw_angle_on_frame(frame, landmarks, lm_list, angle, color, label, w, h):
 
 
 # ===========================
-# 5. ฟังก์ชันหลัก: วิเคราะห์วิดีโอ
+# 5. ฟังก์ชันหลัก: วิเคราะห์วิดีโอ (New Task API v0.10+)
 # ===========================
 def analyze_video(video_path: str, body_part: str, display: bool = False) -> dict:
     """
-    วิเคราะห์วิดีโอด้วย MediaPipe Pose
+    วิเคราะห์วิดีโอด้วย MediaPipe Pose (New Task API v0.10+)
 
     Parameters:
         video_path: path ไปยังไฟล์วิดีโอ
@@ -183,89 +273,87 @@ def analyze_video(video_path: str, body_part: str, display: bool = False) -> dic
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
     # --- 5.4 วน frame ---
-    with mp_pose.Pose(
-        static_image_mode=False,
-        model_complexity=1,
-        min_detection_confidence=0.5,
-        min_tracking_confidence=0.5,
-    ) as pose:
-        frame_count = 0
+    frame_count = 0
 
-        while cap.isOpened():
-            ret, frame = cap.read()
-            if not ret:
-                break
-            frame_count += 1
+    while cap.isOpened():
+        ret, frame = cap.read()
+        if not ret:
+            break
+        frame_count += 1
 
-            image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            image_rgb.flags.writeable = False
-            results = pose.process(image_rgb)
-            image_rgb.flags.writeable = True
+        # Get frame timestamp in milliseconds
+        timestamp_ms = int(cap.get(cv2.CAP_PROP_POS_MSEC))
 
-            if results.pose_landmarks:
-                lm = results.pose_landmarks.landmark
+        # Convert to RGB for MediaPipe
+        image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        
+        # Create MediaPipe Image object
+        image_mp = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
 
-                # คำนวณมุมซ้าย
-                left_angle = calculate_angle(
-                    lm[left_lm[0].value],
-                    lm[left_lm[1].value],
-                    lm[left_lm[2].value],
-                )
-                # คำนวณมุมขวา
-                right_angle = calculate_angle(
-                    lm[right_lm[0].value],
-                    lm[right_lm[1].value],
-                    lm[right_lm[2].value],
-                )
-                avg_angle = round((left_angle + right_angle) / 2, 2)
+        # Process with pose landmarker
+        results = pose_landmarker.detect_for_video(image_mp, timestamp_ms)
 
-                all_angles.append(avg_angle)
-                left_angles.append(left_angle)
-                right_angles.append(right_angle)
+        if results.pose_landmarks and len(results.pose_landmarks) > 0:
+            # Get landmarks as list of normalized landmarks
+            lm = results.pose_landmarks[0]
 
-                # snapshot ทุก 10 frame
-                if frame_count % 10 == 0:
-                    frame_snapshots.append({
-                        "frame": frame_count,
-                        "left_angle": left_angle,
-                        "right_angle": right_angle,
-                        "avg_angle": avg_angle,
-                    })
+            # คำนวณมุมซ้าย
+            left_angle = calculate_angle(
+                lm[left_lm[0]],
+                lm[left_lm[1]],
+                lm[left_lm[2]],
+            )
+            # คำนวณมุมขวา
+            right_angle = calculate_angle(
+                lm[right_lm[0]],
+                lm[right_lm[1]],
+                lm[right_lm[2]],
+            )
+            avg_angle = round((left_angle + right_angle) / 2, 2)
 
-                # --- Display Mode ---
-                if display:
-                    # วาด skeleton
-                    mp_drawing.draw_landmarks(
-                        frame,
-                        results.pose_landmarks,
-                        mp_pose.POSE_CONNECTIONS,
-                        mp_drawing_styles.get_default_pose_landmarks_style(),
-                    )
-                    # วาดมุมซ้าย (สีเหลือง)
-                    draw_angle_on_frame(frame, lm, left_lm, left_angle,
-                                        (0, 255, 255), "L", w, h)
-                    # วาดมุมขวา (สีเหลือง)
-                    draw_angle_on_frame(frame, lm, right_lm, right_angle,
-                                        (0, 255, 255), "R", w, h)
+            all_angles.append(avg_angle)
+            left_angles.append(left_angle)
+            right_angles.append(right_angle)
 
-                    # Info bar
-                    cv2.rectangle(frame, (0, 0), (w, 60), (0, 0, 0), -1)
-                    cv2.putText(frame,
-                                f"{body_part} | L:{left_angle:.1f} R:{right_angle:.1f} AVG:{avg_angle:.1f}",
-                                (10, 40),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+            # snapshot ทุก 10 frame
+            if frame_count % 10 == 0:
+                frame_snapshots.append({
+                    "frame": frame_count,
+                    "left_angle": left_angle,
+                    "right_angle": right_angle,
+                    "avg_angle": avg_angle,
+                })
 
+            # --- Display Mode ---
             if display:
-                # Resize ถ้าวิดีโอใหญ่เกินไป (เช่น คลิปแนวตั้ง 4K)
-                max_display_h = 1280
-                if frame.shape[0] > max_display_h:
-                    scale = max_display_h / frame.shape[0]
-                    display_frame = cv2.resize(frame, None, fx=scale, fy=scale)
-                else:
-                    display_frame = frame
-                cv2.imshow(f"PTMS - {body_part}", display_frame)
-                if cv2.waitKey(1) & 0xFF == ord('q'):
-                    break
+                # วาด skeleton ด้วย custom drawing function
+                draw_pose_skeleton(frame, lm, w, h)
+                
+                # วาดมุมซ้าย (สีเหลือง)
+                draw_angle_on_frame(frame, lm, left_lm, left_angle,
+                                    (0, 255, 255), "L", w, h)
+                # วาดมุมขวา (สีเหลือง)
+                draw_angle_on_frame(frame, lm, right_lm, right_angle,
+                                    (0, 255, 255), "R", w, h)
+
+                # Info bar
+                cv2.rectangle(frame, (0, 0), (w, 60), (0, 0, 0), -1)
+                cv2.putText(frame,
+                            f"{body_part} | L:{left_angle:.1f} R:{right_angle:.1f} AVG:{avg_angle:.1f}",
+                            (10, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+
+        if display:
+            # Resize ถ้าวิดีโอใหญ่เกินไป (เช่น คลิปแนวตั้ง 4K)
+            max_display_h = 1280
+            if frame.shape[0] > max_display_h:
+                scale = max_display_h / frame.shape[0]
+                display_frame = cv2.resize(frame, None, fx=scale, fy=scale)
+            else:
+                display_frame = frame
+            cv2.imshow(f"PTMS - {body_part}", display_frame)
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
 
     cap.release()
     if display:

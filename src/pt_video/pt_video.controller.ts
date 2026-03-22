@@ -1,4 +1,16 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Request, UseInterceptors, UploadedFile } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Request,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
 import { PtVideoService } from './pt_video.service';
 import { CreatePtVideoDto } from './dto/create-pt_video.dto';
 import { UpdatePtVideoDto } from './dto/update-pt_video.dto';
@@ -7,7 +19,12 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { v4 as uuidv4 } from 'uuid';
-import { ApiOperation, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  ApiOperation,
+  ApiConsumes,
+  ApiBody,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 
 @Controller('pt-video')
 export class PtVideoController {
@@ -24,7 +41,19 @@ export class PtVideoController {
       properties: {
         file: { type: 'string', format: 'binary', description: 'ไฟล์วิดีโอ' },
         title: { type: 'string', example: 'Basic Elbow Flexion' },
-        body_part: { type: 'string', enum: ['Neck','Trunk','Shoulder','Elbow','Wrist','Hip','Knee','Ankle'] },
+        body_part: {
+          type: 'string',
+          enum: [
+            'Neck',
+            'Trunk',
+            'Shoulder',
+            'Elbow',
+            'Wrist',
+            'Hip',
+            'Knee',
+            'Ankle',
+          ],
+        },
       },
       required: ['file', 'title', 'body_part'],
     },
@@ -42,12 +71,12 @@ export class PtVideoController {
     }),
   )
   create(
-    @UploadedFile() file: Express.Multer.File,  
+    @UploadedFile() file: Express.Multer.File,
     @Body() dto: CreatePtVideoDto,
-    @Request() req
-) {
-      const user_id = req.user.userId  
-      return this.ptVideoService.create(dto, user_id, file.path)
+    @Request() req,
+  ) {
+    const user_id = req.user.userId;
+    return this.ptVideoService.create(dto, user_id, file.path);
   }
 
   @Get()

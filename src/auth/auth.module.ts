@@ -10,7 +10,7 @@ import { pt } from 'src/pt/entities/pt.entity';
 import { staff } from 'src/staff/entities/staff.entity';
 
 @Module({
-  imports:[
+  imports: [
     TypeOrmModule.forFeature([user, pt, patient, staff]),
     JwtModule.registerAsync({
       useFactory: () => ({

@@ -4,7 +4,7 @@
 
 ---
 
-## � Tech Stack
+## 🏗️ Tech Stack
 
 | เทคโนโลยี | ใช้ทำอะไร |
 |---|---|
@@ -15,49 +15,109 @@
 | Multer | File Upload (Video) |
 | Swagger | API Documentation |
 | FastAPI | AI Service (Python) |
-| MediaPipe | Pose Estimation & ROM Calculation |
+| MediaPipe 0.10+ | Pose Landmark Detection (33 points) |
+| OpenCV | Video Processing & Visualization |
 
 ---
 
-## �🚀 วิธีติดตั้งและรัน
+## 📦 Installation
 
-### 1. NestJS Backend
+### Prerequisites
+
+- **Node.js** 18+ and npm
+- **Python** 3.8+ with pip
+- **PostgreSQL** 14+
+- **Git**
+
+### Quick Start
 
 ```bash
-# ติดตั้ง dependencies
+# Clone repository
+git clone <repository-url>
+cd ptms
+
+# Install NestJS Backend
 npm install
 
-# สร้างไฟล์ .env (ดูตัวอย่างใน .env.example)
+# Setup Python AI Service
+cd ai_service
+python -m venv venv
+venv\Scripts\activate  # Windows
+pip install -r requirements.txt
+# Download model file (if not exists)
+curl -L -o models\pose_landmarker_lite.task ^
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+cd ..
+
+# Setup Database
 cp .env.example .env
-
-# สร้าง Database
-psql -U <username> -d <dbname> -f ptms_final.sql
-
-# รัน Dev Server
-npm run start:dev
-
-# เปิด Swagger: http://localhost:3000/api
+psql -U postgres -d ptms_db -f ptms_final.sql
 ```
 
-### 2. FastAPI AI Service
+---
+
+## 🚀 Running the Services
+
+### 1. FastAPI AI Service (Required First)
 
 ```bash
 cd ai_service
-
-# ติดตั้ง Python dependencies
-pip install -r requirements.txt
-
-# รัน AI Service
+venv\Scripts\activate  # If using virtual environment
 python main.py
-
-# AI Service จะรันที่ http://localhost:8000
 ```
 
-> ⚠️ **ต้องรัน FastAPI ก่อน NestJS** มิฉะนั้นการวิเคราะห์วิดีโอจะ fail (แต่ไม่ทำให้ระบบ crash)
+**AI Service will run at:** `http://localhost:8000`
+- **API Docs:** http://localhost:8000/docs
+- **Health Check:** http://localhost:8000/
+
+> ⚠️ **Must start AI Service before NestJS** - Video analysis will fail if AI service is not running.
+
+### 2. NestJS Backend
+
+```bash
+# In another terminal
+npm run start:dev
+```
+
+**Backend will run at:** `http://localhost:3000`
+- **Swagger UI:** http://localhost:3000/api
+- **Health Check:** http://localhost:3000/health
 
 ---
 
-## � Full System Flow (Register → PT Review)
+## 📋 AI Service Details
+
+For detailed AI Service documentation, see [`ai_service/README.md`](ai_service/README.md)
+
+### Key Features
+
+- **33-Point Pose Detection** - Full body landmark tracking
+- **8 Body Parts Analysis** - Elbow, Shoulder, Knee, Hip, Ankle, Wrist, Neck, Trunk
+- **ROM Calculation** - Min/Max angles and Range of Motion
+- **AI Scoring** - Compare patient performance against PT reference
+- **Real-time Visualization** - Optional skeleton overlay (display mode)
+
+### Supported Models
+
+| Model | Size | Accuracy | Speed |
+|-------|------|----------|-------|
+| `lite` (default) | 5.6 MB | Good | Fast (~30 FPS) |
+| `full` | 25 MB | Better | Medium (~20 FPS) |
+| `heavy` | 65 MB | Best | Slow (~10 FPS) |
+
+### AI Score Calculation
+
+```
+AI Score = (Patient ROM / Target ROM) × 100
+
+- Score = 100: Patient meets or exceeds target
+- Score < 100: Patient below target (proportional)
+- Score = null: Patient exceeds by >10% (possible incorrect form)
+```
+
+---
+
+## 🔄 Full System Flow (Register → PT Review)
 
 ### Step 1: สมัครสมาชิก
 
@@ -206,10 +266,10 @@ PATCH /patient-video/:id/review   🔒 (PT Token)
 
 ---
 
-## 🏗️ โครงสร้างโปรเจค
+## 🏗️ Project Structure
 
 ```
-backend/
+ptms/
 ├── src/
 │   ├── auth/           # Register, Signin, JWT Strategy
 │   ├── users/          # Users CRUD
@@ -223,9 +283,14 @@ backend/
 │   └── enum/           # Shared enums (body_part, role, gender)
 ├── ai_service/
 │   ├── main.py         # FastAPI app (POST /analyze)
+│   ├── README.md       # AI Service documentation
 │   ├── requirements.txt
+│   ├── models/
+│   │   └── pose_landmarker_lite.task  # MediaPipe model (5.6 MB)
 │   └── service/
 │       └── ai_service.py  # MediaPipe logic (analyze_video, calculate_ai_score)
+├── patient_uploads/    # Patient video storage
+├── uploads/            # PT video storage
 ├── ptms_final.sql      # Database schema + mock data
 └── .env.example        # Environment variables template
 ```
@@ -269,9 +334,11 @@ JWT_SECRET=your_jwt_secret_key
 
 ---
 
-## 🤖 AI Service (FastAPI)
+## 🤖 AI Service API Reference
 
 ### POST `/analyze`
+
+Analyze video for pose estimation and angle measurement.
 
 | Field | Type | Required |
 |---|---|---|
@@ -296,5 +363,43 @@ JWT_SECRET=your_jwt_secret_key
 ```
 
 ### ROM Warning
+
 - `rom < 10` → อาจเลือก body_part ไม่ตรงกับท่าในคลิป
 - `patient_rom > target_rom × 1.1` → ท่าอาจผิดหรือขยับเกินปกติ
+
+---
+
+## 🔧 Troubleshooting
+
+### AI Service Issues
+
+**Error: "module 'mediapipe' has no attribute 'solutions'"**
+```bash
+cd ai_service
+pip install "mediapipe>=0.10.0,<0.11.0" --force-reinstall
+```
+
+**Error: "Pose landmarker model not found"**
+```bash
+cd ai_service
+curl -L -o models\pose_landmarker_lite.task ^
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+```
+
+### Backend Issues
+
+**Database connection failed**
+```bash
+# Check PostgreSQL is running
+pg_ctl status
+
+# Verify .env configuration
+cat .env
+```
+
+---
+
+## 📚 Additional Documentation
+
+- [AI Service README](ai_service/README.md) - Detailed AI Service documentation
+- [MediaPipe Fix Summary](ai_service/MEDIAPIPE_FIX_SUMMARY.md) - Technical details on MediaPipe 0.10+ migration

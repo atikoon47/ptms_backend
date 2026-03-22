@@ -19,36 +19,43 @@ export class PlaningService {
   ) {}
   async create(createPlaningDto: CreatePlaningDto, user_id: number) {
     const ptProfile = await this.ptRepository.findOne({ where: { user_id } });
-    const { plan_items, end_date, ...planData } = createPlaningDto; 
+    const { plan_items, end_date, ...planData } = createPlaningDto;
     const newPlan = await this.planingRepository.save({
-        ...planData,
-        pt_id: ptProfile?.id,
-        ...(end_date ? { end_date } : {}),
+      ...planData,
+      pt_id: ptProfile?.id,
+      ...(end_date ? { end_date } : {}),
     });
 
     if (plan_items && plan_items.length > 0) {
-        for (const item of plan_items) {
-            await this.planItemRepository.save({
-                ...item,
-                planing_id: newPlan.id,  
-            });
-        }
+      for (const item of plan_items) {
+        await this.planItemRepository.save({
+          ...item,
+          planing_id: newPlan.id,
+        });
+      }
     }
 
     return newPlan;
-}
-
+  }
 
   async findAll() {
     return await this.planingRepository.find({
-      relations: ['plan_items', 'pt'],
+      relations: ['plan_items', 'pt', 'patient'],
+    });
+  }
+
+  async findByPatientId(patientId: number) {
+    return await this.planingRepository.find({
+      where: { patient_id: patientId },
+      relations: ['plan_items', 'pt', 'patient'],
     });
   }
 
   findOne(id: number) {
     return this.planingRepository.findOne({
-     where : {id},
-    relations: ['plan_items', 'pt'],});
+      where: { id },
+      relations: ['plan_items', 'pt', 'patient'],
+    });
   }
 
   update(id: number, updatePlaningDto: UpdatePlaningDto) {

@@ -12,7 +12,14 @@ import { pt } from 'src/pt/entities/pt.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([PatientVideo, patient, planing, PlanItem, PtVideo, pt ]),
+    TypeOrmModule.forFeature([
+      PatientVideo,
+      patient,
+      planing,
+      PlanItem,
+      PtVideo,
+      pt,
+    ]),
     HttpModule,
   ],
   controllers: [PatientVideoController],

@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Request } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Request,
+  Query,
+} from '@nestjs/common';
 import { PlaningService } from './planing.service';
 import { CreatePlaningDto } from './dto/create-planing.dto';
 import { UpdatePlaningDto } from './dto/update-planing.dto';
@@ -18,7 +29,10 @@ export class PlaningController {
   }
 
   @Get()
-  findAll() {
+  findAll(@Query('patient_id') patientId?: number) {
+    if (patientId) {
+      return this.planingService.findByPatientId(+patientId);
+    }
     return this.planingService.findAll();
   }
 

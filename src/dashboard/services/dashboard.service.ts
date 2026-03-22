@@ -1,0 +1,166 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, IsNull } from 'typeorm';
+import { PatientVideo } from 'src/patient_video/entities/patient_video.entity';
+import { patient } from 'src/patient/entities/patient.entity';
+import { planing } from 'src/planing/entities/planing.entity';
+import { pt } from 'src/pt/entities/pt.entity';
+
+@Injectable()
+export class DashboardService {
+  constructor(
+    @InjectRepository(PatientVideo)
+    private patientVideoRepository: Repository<PatientVideo>,
+    @InjectRepository(patient)
+    private patientRepository: Repository<patient>,
+    @InjectRepository(planing)
+    private planingRepository: Repository<planing>,
+    @InjectRepository(pt)
+    private ptRepository: Repository<pt>,
+  ) {}
+
+  async getPatientDashboard(patientId: number) {
+    // ตรวจสอบว่ามีคนไข้จริงหรือไม่
+    const patientProfile = await this.patientRepository.findOne({
+      where: { id: patientId },
+      relations: ['user'],
+    });
+
+    if (!patientProfile) {
+      throw new NotFoundException('Patient not found');
+    }
+
+    // ดึงวิดีโอทั้งหมดของคนไข้ เรียงจากใหม่ไปเก่า
+    const videos = await this.patientVideoRepository.find({
+      where: { patient_id: patientId },
+      order: { upload_date: 'DESC' },
+      relations: ['planing'],
+    });
+
+    const totalSessions = videos.length;
+
+    // หาคะแนน QOM ล่าสุด (วิดีโอแรกที่มี ai_score)
+    const latestVideo = videos.find(
+      (v) => v.ai_score !== null && v.ai_score !== undefined,
+    );
+    const latestQomScore = latestVideo?.ai_score ?? null;
+
+    // หาคะแนน Baseline (วิดีโอสุดท้ายที่มี ai_score)
+    const baselineVideo = videos
+      .slice()
+      .reverse()
+      .find((v) => v.ai_score !== null && v.ai_score !== undefined);
+    const baselineScore = baselineVideo?.ai_score ?? null;
+
+    // คำนวณการพัฒนาจาก baseline
+    const improvementFromBaseline =
+      latestQomScore !== null && baselineScore !== null
+        ? latestQomScore - baselineScore
+        : null;
+
+    // สร้างประวัติ QOM
+    const qomHistory = videos
+      .filter((v) => v.ai_score !== null && v.ai_score !== undefined)
+      .map((v) => ({
+        date: v.analyzed_at
+          ? v.analyzed_at.toISOString().split('T')[0]
+          : v.upload_date
+            ? v.upload_date.toISOString().split('T')[0]
+            : null,
+        score: v.ai_score,
+        status:
+          v.pt_score !== null && v.pt_score !== undefined
+            ? 'reviewed'
+            : 'pending_review',
+      }))
+      .reverse();
+
+    // ดึงแผนการรักษาที่ใช้งานอยู่
+    let activePlan: { plan_name: string; status: string } | null = null;
+    if (videos.length > 0 && videos[0].planing) {
+      const plan = videos[0].planing;
+      activePlan = {
+        plan_name: plan.plan_name ?? 'ไม่มีชื่อแผน',
+        status: plan.status ?? 'active',
+      };
+    }
+
+    return {
+      total_sessions: totalSessions,
+      latest_qom_score: latestQomScore,
+      improvement_from_baseline: improvementFromBaseline,
+      qom_history: qomHistory,
+      active_plan: activePlan,
+    };
+  }
+
+  async getPtDashboard(ptUserId: number) {
+    // ค้นหาโปรไฟล์นักกายภาพ
+    const ptProfile = await this.ptRepository.findOne({
+      where: { user_id: ptUserId },
+      relations: ['user'],
+    });
+
+    if (!ptProfile) {
+      throw new NotFoundException('PT not found');
+    }
+
+    const ptId = ptProfile.id;
+
+    // นับจำนวนวิดีโอที่รอตรวจ (ยังไม่มี pt_score)
+    const pendingReviewsCount = await this.patientVideoRepository.count({
+      where: { pt_id: ptId, pt_score: IsNull() },
+    });
+
+    // ดึงวิดีโอทั้งหมดที่นักกายภาพคนนี้ดูแล
+    const patientVideos = await this.patientVideoRepository.find({
+      where: { pt_id: ptId },
+      relations: ['patient', 'patient.user'],
+      order: { upload_date: 'DESC' },
+    });
+
+    // จัดกลุ่มวิดีโอตามคนไข้ (เอาวิดีโอล่าสุดของแต่ละคน)
+    const uniquePatients = new Map<number, (typeof patientVideos)[0]>();
+    patientVideos.forEach((video) => {
+      if (!uniquePatients.has(video.patient_id)) {
+        uniquePatients.set(video.patient_id, video);
+      }
+    });
+
+    // สร้างสรุปข้อมูลคนไข้แต่ละคน
+    const patientsSummary = await Promise.all(
+      Array.from(uniquePatients.values()).map(async (video) => {
+        const patientProfile = await this.patientRepository.findOne({
+          where: { id: video.patient_id },
+          relations: ['user'],
+        });
+
+        // ดึงวิดีโอทั้งหมดของคนไข้คนนั้นเพื่อหาคะแนนล่าสุด
+        const allPatientVideos = await this.patientVideoRepository.find({
+          where: { patient_id: video.patient_id },
+          order: { upload_date: 'DESC' },
+        });
+
+        const latestQom =
+          allPatientVideos.find(
+            (v) => v.ai_score !== null && v.ai_score !== undefined,
+          )?.ai_score ?? null;
+        const lastUpload =
+          allPatientVideos[0]?.upload_date?.toISOString() ?? null;
+
+        return {
+          patient_id: video.patient_id,
+          name: patientProfile?.full_name ?? 'ไม่ทราบชื่อ',
+          latest_qom: latestQom,
+          last_upload: lastUpload,
+        };
+      }),
+    );
+
+    return {
+      pending_reviews: pendingReviewsCount,
+      total_patients: uniquePatients.size,
+      patients_summary: patientsSummary,
+    };
+  }
+}

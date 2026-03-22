@@ -32,7 +32,10 @@ export class PatientService {
     return found;
   }
 
-  async update(id: number, updatePatientDto: UpdatePatientDto): Promise<patient> {
+  async update(
+    id: number,
+    updatePatientDto: UpdatePatientDto,
+  ): Promise<patient> {
     const found = await this.findOne(id);
     Object.assign(found, updatePatientDto);
     return await this.patientRepository.save(found);

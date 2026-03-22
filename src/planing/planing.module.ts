@@ -7,7 +7,7 @@ import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
 import { pt } from 'src/pt/entities/pt.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([planing,PlanItem,pt])],
+  imports: [TypeOrmModule.forFeature([planing, PlanItem, pt])],
   controllers: [PlaningController],
   providers: [PlaningService],
 })

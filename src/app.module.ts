@@ -20,6 +20,7 @@ import { PlaningModule } from './planing/planing.module';
 import { PlanItemModule } from './plan_item/plan_item.module';
 import { PatientVideoModule } from './patient_video/patient_video.module';
 import { AuthModule } from './auth/auth.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -27,10 +28,19 @@ import { AuthModule } from './auth/auth.module';
     TypeOrmModule.forRoot({
       type: 'postgres',
       port: Number(process.env.DB_PORT),
-      username: (process.env.DATABASE_USERNAME),
+      username: process.env.DATABASE_USERNAME,
       password: process.env.DATABASE_PASSWORD,
       database: process.env.DB_NAME,
-      entities: [user, pt, patient, staff, PtVideo, planing, PlanItem, PatientVideo],
+      entities: [
+        user,
+        pt,
+        patient,
+        staff,
+        PtVideo,
+        planing,
+        PlanItem,
+        PatientVideo,
+      ],
       synchronize: false,
     }),
     UsersModule,
@@ -41,7 +51,8 @@ import { AuthModule } from './auth/auth.module';
     PlaningModule,
     PlanItemModule,
     PatientVideoModule,
-    AuthModule
+    AuthModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,9 +1,26 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, UseInterceptors, UploadedFile, Request } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  Request,
+} from '@nestjs/common';
 import { PatientVideoService } from './patient_video.service';
 import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
 import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiConsumes,
+  ApiBody,
+} from '@nestjs/swagger';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
@@ -22,9 +39,24 @@ export class PatientVideoController {
       type: 'object',
       properties: {
         file: { type: 'string', format: 'binary', description: 'ไฟล์วิดีโอ' },
-        body_part: { type: 'string', enum: ['Neck','Trunk','Shoulder','Elbow','Wrist','Hip','Knee','Ankle'] },
+        body_part: {
+          type: 'string',
+          enum: [
+            'Neck',
+            'Trunk',
+            'Shoulder',
+            'Elbow',
+            'Wrist',
+            'Hip',
+            'Knee',
+            'Ankle',
+          ],
+        },
         planing_id: { type: 'number', description: 'ID แผน (optional)' },
-        pain_score: { type: 'number', description: 'คะแนนความเจ็บ 0-10 (optional)' },
+        pain_score: {
+          type: 'number',
+          description: 'คะแนนความเจ็บ 0-10 (optional)',
+        },
       },
       required: ['file', 'body_part'],
     },
@@ -46,7 +78,11 @@ export class PatientVideoController {
     @Request() req,
   ) {
     const user_id = req.user.userId;
-    return this.patientVideoService.create(createPatientVideoDto, user_id, file.path);
+    return this.patientVideoService.create(
+      createPatientVideoDto,
+      user_id,
+      file.path,
+    );
   }
 
   @Get()
@@ -64,7 +100,10 @@ export class PatientVideoController {
     return this.patientVideoService.progressVideo(+plan_item_id);
   }
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updatePatientVideoDto: UpdatePatientVideoDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updatePatientVideoDto: UpdatePatientVideoDto,
+  ) {
     return this.patientVideoService.update(+id, updatePatientVideoDto);
   }
 
@@ -72,9 +111,13 @@ export class PatientVideoController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   ptReview(@Param('id') id: number, @Request() req, @Body() body) {
-      return this.patientVideoService.ptReview(id, req.user.id, body.pt_score, body.pt_review);
+    return this.patientVideoService.ptReview(
+      id,
+      req.user.id,
+      body.pt_score,
+      body.pt_review,
+    );
   }
-
 
   @Delete(':id')
   remove(@Param('id') id: string) {

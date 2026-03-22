@@ -7,10 +7,7 @@ import { pt } from 'src/pt/entities/pt.entity';
 import { HttpModule } from '@nestjs/axios';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([PtVideo, pt]),
-    HttpModule,
-  ],
+  imports: [TypeOrmModule.forFeature([PtVideo, pt]), HttpModule],
   controllers: [PtVideoController],
   providers: [PtVideoService],
 })

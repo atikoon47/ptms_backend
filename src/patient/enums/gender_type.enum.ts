@@ -1,7 +1,5 @@
 export enum gender_type {
-    
-    Male = 'Male',
-    Female = 'Female',
-    Other = 'Other',
-
+  Male = 'Male',
+  Female = 'Female',
+  Other = 'Other',
 }

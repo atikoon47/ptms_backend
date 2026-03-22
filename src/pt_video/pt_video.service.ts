@@ -6,21 +6,27 @@ import { Repository } from 'typeorm';
 import { PtVideo } from './entities/pt_video.entity';
 import { pt } from 'src/pt/entities/pt.entity';
 import { HttpService } from '@nestjs/axios';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+import { ConfigService } from '@nestjs/config';
+
 const FormData = require('form-data');
 import * as fs from 'fs';
 
 @Injectable()
 export class PtVideoService {
-    constructor(
+  constructor(
     @InjectRepository(PtVideo)
     private readonly PtVideoRepository: Repository<PtVideo>,
     @InjectRepository(pt)
     private readonly ptRepository: Repository<pt>,
     private httpService: HttpService,
+    private configService: ConfigService,
   ) {}
 
-    async create(createPtVideoDto: CreatePtVideoDto, user_id: number, video_url: string) {
+  async create(
+    createPtVideoDto: CreatePtVideoDto,
+    user_id: number,
+    video_url: string,
+  ) {
     const ptProfile = await this.ptRepository.findOne({ where: { user_id } });
     if (!ptProfile) {
       throw new NotFoundException('PT profile not found for this user');
@@ -41,8 +47,9 @@ export class PtVideoService {
       formData.append('file', fs.createReadStream(video_url));
       formData.append('body_part', createPtVideoDto.body_part);
 
+      const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
       const aiResult = await this.httpService.axiosRef.post(
-        'http://localhost:8000/analyze',
+        `${aiServiceUrl}/analyze`,
         formData,
         { headers: formData.getHeaders() },
       );
@@ -57,8 +64,7 @@ export class PtVideoService {
     }
 
     return this.PtVideoRepository.findOne({ where: { id: ptVideo.id } });
-}
-
+  }
 
   async findAll() {
     const ptVideo = await this.PtVideoRepository.find();
@@ -71,18 +77,18 @@ export class PtVideoService {
   }
 
   async update(id: number, updatePtVideoDto: UpdatePtVideoDto) {
-    const ptvideo = await this.PtVideoRepository.findOneBy({id})
-    if(!ptvideo){
+    const ptvideo = await this.PtVideoRepository.findOneBy({ id });
+    if (!ptvideo) {
       throw new NotFoundException('PT videonot found');
     }
     return await this.PtVideoRepository.update(id, updatePtVideoDto);
   }
 
   async remove(id: number) {
-    const ptvideo = await this.PtVideoRepository.findOneBy({id})
-    if(!ptvideo){
+    const ptvideo = await this.PtVideoRepository.findOneBy({ id });
+    if (!ptvideo) {
       throw new NotFoundException('PT videonot found');
     }
-    return await this.PtVideoRepository.delete({id});
+    return await this.PtVideoRepository.delete({ id });
   }
 }

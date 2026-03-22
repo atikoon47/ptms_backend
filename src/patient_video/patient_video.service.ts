@@ -1,4 +1,8 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
 import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -9,7 +13,8 @@ import { planing } from 'src/planing/entities/planing.entity';
 import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
 import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { HttpService } from '@nestjs/axios';
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+import { ConfigService } from '@nestjs/config';
+
 const FormData = require('form-data');
 import * as fs from 'fs';
 import { pt } from 'src/pt/entities/pt.entity';
@@ -30,10 +35,17 @@ export class PatientVideoService {
     @InjectRepository(pt)
     private ptRepository: Repository<pt>,
     private httpService: HttpService,
+    private configService: ConfigService,
   ) {}
 
-  async create(createPatientVideoDto: CreatePatientVideoDto, user_id: number, video_url: string) {
-    const patientProfile = await this.patientRepository.findOne({ where: { user_id } });
+  async create(
+    createPatientVideoDto: CreatePatientVideoDto,
+    user_id: number,
+    video_url: string,
+  ) {
+    const patientProfile = await this.patientRepository.findOne({
+      where: { user_id },
+    });
     if (!patientProfile) {
       throw new NotFoundException('patient profile not found for this user');
     }
@@ -41,7 +53,9 @@ export class PatientVideoService {
     // 1. ดึง pt_id จาก planing ถ้ามี planing_id
     let pt_id: number | undefined = undefined;
     if (createPatientVideoDto.planing_id) {
-      const plan = await this.planingRepository.findOne({ where: { id: createPatientVideoDto.planing_id } });
+      const plan = await this.planingRepository.findOne({
+        where: { id: createPatientVideoDto.planing_id },
+      });
       if (plan) pt_id = plan.pt_id;
     }
 
@@ -65,8 +79,12 @@ export class PatientVideoService {
         },
       });
       if (planItem?.pt_video_id) {
-        const ptVideo = await this.ptVideoRepository.findOne({ where: { id: planItem.pt_video_id } });
-        target_rom = ptVideo?.target_angle ? Number(ptVideo.target_angle) : null;
+        const ptVideo = await this.ptVideoRepository.findOne({
+          where: { id: planItem.pt_video_id },
+        });
+        target_rom = ptVideo?.target_angle
+          ? Number(ptVideo.target_angle)
+          : null;
       }
     }
 
@@ -77,8 +95,9 @@ export class PatientVideoService {
       formData.append('body_part', createPatientVideoDto.body_part);
       if (target_rom) formData.append('target_rom', target_rom.toString());
 
+      const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
       const aiResult = await this.httpService.axiosRef.post(
-        'http://localhost:8000/analyze',
+        `${aiServiceUrl}/analyze`,
         formData,
         { headers: formData.getHeaders() },
       );
@@ -91,9 +110,16 @@ export class PatientVideoService {
       });
     } catch (error) {
       console.error('FastAPI analyze failed:', error.message);
+      // Store error info for debugging
+      await this.patientVideoRepository.update(patientVideo.id, {
+        ai_score: undefined,
+        pt_review: 'AI analysis failed - manual review required',
+      });
     }
 
-    return this.patientVideoRepository.findOne({ where: { id: patientVideo.id } });
+    return this.patientVideoRepository.findOne({
+      where: { id: patientVideo.id },
+    });
   }
 
   findAll() {
@@ -101,9 +127,8 @@ export class PatientVideoService {
   }
 
   findOne(id: number) {
-    return this.patientVideoRepository.findOneBy({id});
+    return this.patientVideoRepository.findOneBy({ id });
   }
-
 
   // progress of patient video by id
   async progressVideo(plan_item_id: number) {
@@ -113,23 +138,28 @@ export class PatientVideoService {
     const progress_score = (ai_score + pt_score) / 2;
     return progress_score;
     const progress = await this.patientVideoRepository.findOne({ where: { id } });*/
-    const progress = await this.patientVideoRepository.createQueryBuilder('patient_video')
-    .select('DATE(patient_video.analyzed_at) AS analyze_date')
-    .addSelect('ROUND(AVG(patient_video.ai_score))::int', 'progress')
-    .where('patient_video.plan_item_id = :plan_item_id', { plan_item_id })
-    .groupBy('DATE(patient_video.analyzed_at)')
-    .orderBy('analyze_date')
-    .getRawMany();
+    const progress = await this.patientVideoRepository
+      .createQueryBuilder('patient_video')
+      .select('DATE(patient_video.analyzed_at) AS analyze_date')
+      .addSelect('ROUND(AVG(patient_video.ai_score))::int', 'progress')
+      .where('patient_video.plan_item_id = :plan_item_id', { plan_item_id })
+      .groupBy('DATE(patient_video.analyzed_at)')
+      .orderBy('analyze_date')
+      .getRawMany();
     return progress;
-
   }
-  
+
   update(id: number, updatePatientVideoDto: UpdatePatientVideoDto) {
     return this.patientVideoRepository.update(id, updatePatientVideoDto);
   }
 
   // ฟังก์ชันใหม่ — เฉพาะ PT review
-  async ptReview(id: number, user_id: number, pt_score: number, pt_review: string) {
+  async ptReview(
+    id: number,
+    user_id: number,
+    pt_score: number,
+    pt_review: string,
+  ) {
     // 1. ตรวจว่าเป็น PT จริง
     const ptProfile = await this.ptRepository.findOne({ where: { user_id } });
     if (!ptProfile) throw new NotFoundException('PT profile not found');
@@ -137,20 +167,21 @@ export class PatientVideoService {
     // 2. ตรวจว่า PT คนนี้รับผิดชอบ video นี้
     const video = await this.patientVideoRepository.findOne({ where: { id } });
     if (!video) throw new NotFoundException('Video not found');
-    if (video.pt_id !== ptProfile.id) throw new ForbiddenException('Not your patient');
+    if (video.pt_id !== ptProfile.id)
+      throw new ForbiddenException('Not your patient');
 
     // 3. Update score + review + timestamp
     await this.patientVideoRepository.update(id, {
-        pt_score,
-        pt_review,
-        reviewed_at: new Date(),
+      pt_score,
+      pt_review,
+      reviewed_at: new Date(),
     });
 
     return this.patientVideoRepository.findOne({ where: { id } });
-}
+  }
 
   async remove(id: number) {
-    const patientVideo = await this.patientVideoRepository.findOneBy({id});
+    const patientVideo = await this.patientVideoRepository.findOneBy({ id });
     if (!patientVideo) {
       throw new NotFoundException('patient video not found for this id');
     }

@@ -5,7 +5,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PlanItem } from './entities/plan_item.entity';
 
-
 @Injectable()
 export class PlanItemService {
   constructor(
