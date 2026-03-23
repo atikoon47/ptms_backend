@@ -47,7 +47,9 @@ export class PtVideoService {
       formData.append('file', fs.createReadStream(video_url));
       formData.append('body_part', createPtVideoDto.body_part);
 
-      const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
+      const aiServiceUrl =
+        this.configService.get<string>('AI_SERVICE_URL') ||
+        'http://localhost:8000';
       const aiResult = await this.httpService.axiosRef.post(
         `${aiServiceUrl}/analyze`,
         formData,

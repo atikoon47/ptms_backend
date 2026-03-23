@@ -72,7 +72,11 @@ export class PatientVideoController {
       storage: diskStorage({
         destination: (req, file, callback) => {
           // ใช้ absolute path แทน relative path
-          const uploadPath = join(process.cwd(), 'patient_uploads', 'patient_video');
+          const uploadPath = join(
+            process.cwd(),
+            'patient_uploads',
+            'patient_video',
+          );
           callback(null, uploadPath);
         },
         filename: (req, file, callback) => {
@@ -89,8 +93,13 @@ export class PatientVideoController {
   ) {
     const user_id = req.user.userId;
     // ใช้ absolute path สำหรับ file system
-    const filePath = join(process.cwd(), 'patient_uploads', 'patient_video', file.filename);
-    
+    const filePath = join(
+      process.cwd(),
+      'patient_uploads',
+      'patient_video',
+      file.filename,
+    );
+
     return this.patientVideoService.create(
       createPatientVideoDto,
       user_id,

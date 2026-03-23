@@ -28,7 +28,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    HttpModule,  // Add HttpModule for HttpService
+    HttpModule, // Add HttpModule for HttpService
     ServeStaticModule.forRoot({
       rootPath: join(__dirname, '..', 'patient_uploads'),
       serveRoot: '/patient_uploads',

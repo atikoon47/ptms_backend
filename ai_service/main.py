@@ -57,10 +57,17 @@ async def analyze(
         # ถ้ามี target_rom → คำนวณ ai_score
         if target_rom and result.get("rom"):
             print(f"[FastAPI] Calculating ai_score with rom={result['rom']}, target_rom={target_rom}")
-            score = calculate_ai_score(result["rom"], target_rom)
-            result["ai_score"] = score["ai_score"]
-            result["warning"] = score["warning"]
-            print(f"[FastAPI] ai_score result: {score}")
+            score_data = calculate_ai_score(result["rom"], target_rom)
+            
+            result["ai_score"] = score_data["ai_score"]
+            result["warning"] = score_data["warning"]
+            
+            # รวม form_accuracy เข้ากับ criteria_scores
+            if "criteria_scores" not in result:
+                result["criteria_scores"] = {}
+            result["criteria_scores"]["form_accuracy"] = score_data["form_accuracy"]
+            
+            print(f"[FastAPI] ai_score results: {score_data}")
     except Exception as e:
         error_trace = traceback.format_exc()
         print(f"[FastAPI] Error: {error_trace}")

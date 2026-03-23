@@ -19,13 +19,15 @@ export class AppController {
 
   @Get('health')
   async getHealth() {
-    const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
-    
+    const aiServiceUrl =
+      this.configService.get<string>('AI_SERVICE_URL') ||
+      'http://localhost:8000';
+
     try {
       const aiResponse = await firstValueFrom(
-        this.httpService.get(`${aiServiceUrl}/`)
+        this.httpService.get(`${aiServiceUrl}/`),
       );
-      
+
       return {
         status: 'healthy',
         timestamp: new Date().toISOString(),
@@ -48,7 +50,8 @@ export class AppController {
             status: 'unavailable',
             url: aiServiceUrl,
             error: error.message,
-            message: 'AI service is not running. Please start it with: python ai_service/main.py',
+            message:
+              'AI service is not running. Please start it with: python ai_service/main.py',
           },
         },
       };

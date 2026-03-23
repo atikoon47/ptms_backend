@@ -113,7 +113,7 @@ export class DashboardService {
     });
 
     // สำหรับแอปพลิเคชัน MVP/Prototype: ให้นักกายภาพเห็นคนไข้ทุกคนในระบบ
-    // เพื่อที่จะได้สามารถคลิกเข้าไปจ่าย Plan หรือจัดการได้ 
+    // เพื่อที่จะได้สามารถคลิกเข้าไปจ่าย Plan หรือจัดการได้
     const allPatients = await this.patientRepository.find({
       relations: ['user'],
     });
@@ -141,19 +141,25 @@ export class DashboardService {
         let status: 'no_videos' | 'pending' | 'reviewed';
         if (allPatientVideos.length === 0) {
           status = 'no_videos';
-        } else if (allPatientVideos.some(v => v.pt_score === null || v.pt_score === undefined)) {
+        } else if (
+          allPatientVideos.some(
+            (v) => v.pt_score === null || v.pt_score === undefined,
+          )
+        ) {
           status = 'pending';
         } else {
           status = 'reviewed';
         }
-        
+
         // Calculate average pain level for risk assessment
         const painScores = allPatientVideos
-          .filter(v => v.pain_score !== null && v.pain_score !== undefined)
-          .map(v => v.pain_score as number);
-        const avgPain = painScores.length > 0 
-          ? painScores.reduce((sum, pain) => sum + pain, 0) / painScores.length 
-          : null;
+          .filter((v) => v.pain_score !== null && v.pain_score !== undefined)
+          .map((v) => v.pain_score);
+        const avgPain =
+          painScores.length > 0
+            ? painScores.reduce((sum, pain) => sum + pain, 0) /
+              painScores.length
+            : null;
 
         return {
           patient_id: patientProfile.id,

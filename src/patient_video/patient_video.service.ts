@@ -15,9 +15,30 @@ import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 
-const FormData = require('form-data');
+import FormData from 'form-data';
 import * as fs from 'fs';
 import { pt } from 'src/pt/entities/pt.entity';
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+import { body_part_type } from 'src/enum/body_part_type.enum';
+
+interface CriteriaScores {
+  form_accuracy?: number;
+  smoothness?: number;
+  balance?: number;
+  consistency?: number;
+  qom_score?: number;
+  alignment?: number;
+  issues?: string[];
+}
+
+interface AiAnalysisResult {
+  ai_score?: number;
+  criteria_scores?: CriteriaScores;
+  angle_landmark?: any;
+  analyzed_at?: string;
+  compensation_events?: any;
+  error?: string;
+}
 
 @Injectable()
 export class PatientVideoService {
@@ -88,65 +109,95 @@ export class PatientVideoService {
       }
     }
 
-    // 4. เรียก FastAPI วิเคราะห์
-    const aiServiceUrl = this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
-    
+    // 4. เรียก FastAPI วิเคราะห์ (ทำใน background - ไม่รอ)
+    const aiServiceUrl =
+      this.configService.get<string>('AI_SERVICE_URL') ||
+      'http://localhost:8000';
+
     // แปลง absolute path เป็น relative path สำหรับ AI service
-    // ตัวอย่าง: C:\...\patient_uploads\patient_video\file.mp4 → ./patient_uploads/patient_video/file.mp4
     let relativeVideoPath = video_url;
     if (video_url.includes('patient_uploads')) {
       const parts = video_url.split('patient_uploads');
       relativeVideoPath = './patient_uploads' + parts[1];
     }
 
-    try {
-      const formData = new FormData();
-      formData.append('file', fs.createReadStream(relativeVideoPath));
-      formData.append('body_part', createPatientVideoDto.body_part);
-      if (target_rom) formData.append('target_rom', target_rom.toString());
+    // เรียก AI ใน background (ไม่รอ result - return ทันที)
+    setImmediate(async () => {
+      try {
+        const formData = new FormData();
+        formData.append('file', fs.createReadStream(relativeVideoPath));
+        formData.append('body_part', createPatientVideoDto.body_part);
+        if (target_rom) formData.append('target_rom', target_rom.toString());
 
-      // Debug log
-      console.log('[PatientVideo] Calling FastAPI analyze:', {
-        aiServiceUrl,
-        video_path: relativeVideoPath,
-        original_path: video_url,
-        body_part: createPatientVideoDto.body_part,
-        target_rom,
-      });
+        console.log('[PatientVideo] Calling FastAPI analyze (async):', {
+          aiServiceUrl,
+          video_path: relativeVideoPath,
+          body_part: createPatientVideoDto.body_part,
+          target_rom,
+        });
 
-      const aiResult = await this.httpService.axiosRef.post(
-        `${aiServiceUrl}/analyze`,
-        formData,
-        { headers: formData.getHeaders() },
-      );
+        const aiResult = await this.httpService.axiosRef.post<AiAnalysisResult>(
+          `${aiServiceUrl}/analyze`,
+          formData,
+          {
+            headers: formData.getHeaders(),
+            timeout: 120000, // 2 minutes
+          },
+        );
 
-      // Debug log
-      console.log('[PatientVideo] FastAPI result:', aiResult.data);
+        console.log('[PatientVideo] FastAPI result (async):', aiResult.data);
 
-      // 5. Update ผล AI ลง DB
-      await this.patientVideoRepository.update(patientVideo.id, {
-        ai_score: aiResult.data.ai_score,
-        angle_landmark: aiResult.data.angle_landmark,
-        analyzed_at: aiResult.data.analyzed_at,
-      });
-    } catch (error) {
-      console.error('[PatientVideo] FastAPI analyze failed:', {
-        message: error.message,
-        response: error.response?.data,
-        status: error.response?.status,
-        aiServiceUrl,
-        video_path: relativeVideoPath,
-      });
+        // Update ผล AI ลง DB
 
-      // Re-throw error to prevent saving without AI analysis
-      // This ensures data integrity - no video without proper AI analysis
-      throw new Error(
-        `AI analysis service unavailable at ${aiServiceUrl}. ` +
-        `Please ensure the AI service is running: python ai_service/main.py\n` +
-        `Error details: ${error.message}`
-      );
-    }
+        const criteriaScores = aiResult.data.criteria_scores;
 
+        const updateData: Partial<PatientVideo> = {
+          ai_score: aiResult.data.ai_score ?? undefined,
+          angle_landmark: aiResult.data.angle_landmark,
+          analyzed_at: aiResult.data.analyzed_at
+            ? new Date(aiResult.data.analyzed_at)
+            : undefined,
+        };
+
+        // Only add QOM fields if criteria_scores exists
+        if (criteriaScores && typeof criteriaScores === 'object') {
+          updateData.qom_score = criteriaScores.qom_score ?? undefined;
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+          updateData.criteria_scores = criteriaScores as any;
+
+          if (criteriaScores.alignment) {
+            (updateData as any).alignment = {
+              score: criteriaScores.alignment,
+              issues: criteriaScores.issues,
+            };
+          }
+
+          if (aiResult.data.compensation_events) {
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+            updateData.compensatory_movement =
+              aiResult.data.compensation_events as any;
+          }
+        }
+
+        await this.patientVideoRepository.update(
+          patientVideo.id,
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+          updateData as any,
+        );
+
+        console.log(
+          '[PatientVideo] Updated video with AI results (async):',
+          patientVideo.id,
+        );
+      } catch (error: any) {
+        console.error('[PatientVideo] Background AI analysis failed:', {
+          message: error.message,
+          video_id: patientVideo.id,
+        });
+      }
+    });
+
+    // Return ทันที (ไม่รอ AI)
     return this.patientVideoRepository.findOne({
       where: { id: patientVideo.id },
     });
@@ -156,14 +207,44 @@ export class PatientVideoService {
     const where: Record<string, any> = {};
     if (patientId) where.patient_id = patientId;
     if (ptId) where.pt_id = ptId;
-    return this.patientVideoRepository.find({ 
+
+    return this.patientVideoRepository.find({
       where,
       order: { upload_date: 'DESC' },
     });
   }
 
-  findOne(id: number) {
-    return this.patientVideoRepository.findOneBy({ id });
+  async findOne(id: number) {
+    const video = await this.patientVideoRepository.findOneBy({ id });
+    
+    // Parse criteria_scores if it's a string (JSON stored as text)
+    if (video?.criteria_scores && typeof video.criteria_scores === 'string') {
+      try {
+        video.criteria_scores = JSON.parse(video.criteria_scores);
+      } catch (e) {
+        console.error('[PatientVideo] Failed to parse criteria_scores:', e);
+      }
+    }
+    
+    // Parse compensatory_movement if it's a string
+    if (video?.compensatory_movement && typeof video.compensatory_movement === 'string') {
+      try {
+        video.compensatory_movement = JSON.parse(video.compensatory_movement);
+      } catch (e) {
+        console.error('[PatientVideo] Failed to parse compensatory_movement:', e);
+      }
+    }
+    
+    // Parse alignment if it's a string
+    if (video?.alignment && typeof video.alignment === 'string') {
+      try {
+        video.alignment = JSON.parse(video.alignment);
+      } catch (e) {
+        console.error('[PatientVideo] Failed to parse alignment:', e);
+      }
+    }
+    
+    return video;
   }
 
   // progress of patient video by id
@@ -204,10 +285,18 @@ export class PatientVideoService {
       total_frames_analyzed: Math.floor(Math.random() * 100) + 150,
     };
 
+    const mockCriteriaScores: CriteriaScores = {
+      form_accuracy: mockScore,
+      smoothness: Math.floor(Math.random() * 20) + 75,
+      balance: Math.floor(Math.random() * 15) + 80,
+      consistency: Math.floor(Math.random() * 10) + 85,
+    };
+
     await this.patientVideoRepository.update(id, {
       ai_score: mockScore,
       angle_landmark: mockAngleLandmark as any,
-      analyzed_at: new Date().toISOString(),
+      analyzed_at: new Date(),
+      criteria_scores: mockCriteriaScores as any,
     });
 
     return this.patientVideoRepository.findOne({ where: { id } });
@@ -227,7 +316,7 @@ export class PatientVideoService {
     // 2. ตรวจว่า PT คนนี้รับผิดชอบ video นี้
     const video = await this.patientVideoRepository.findOne({ where: { id } });
     if (!video) throw new NotFoundException('Video not found');
-    
+
     // Allow review if:
     // - video has no pt_id assigned (any PT can review)
     // - OR video's pt_id matches this PT's id
@@ -250,7 +339,9 @@ export class PatientVideoService {
       reviewed_at: new Date(),
     });
 
-    const updated = await this.patientVideoRepository.findOne({ where: { id } });
+    const updated = await this.patientVideoRepository.findOne({
+      where: { id },
+    });
     console.log('[PT Review] Updated video:', updated);
     return updated;
   }
