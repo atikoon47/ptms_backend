@@ -6,40 +6,54 @@ import {
   Patch,
   Param,
   Delete,
+  UseGuards,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { PlanItemService } from './plan_item.service';
 import { CreatePlanItemDto } from './dto/create-plan_item.dto';
 import { UpdatePlanItemDto } from './dto/update-plan_item.dto';
+import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { RolesGuard, Roles } from 'src/auth/guards/roles.guard';
+import { RoleEnum } from 'src/users/enums/role.enum';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
-@Controller('plan-item')
+@Controller('planing/:planingId/plan-items')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiBearerAuth()
 export class PlanItemController {
   constructor(private readonly planItemService: PlanItemService) {}
 
   @Post()
-  create(@Body() createPlanItemDto: CreatePlanItemDto) {
-    return this.planItemService.create(createPlanItemDto);
+  @Roles(RoleEnum.PT, RoleEnum.Admin)
+  create(
+    @Param('planingId', ParseIntPipe) planingId: number,
+    @Body() createPlanItemDto: CreatePlanItemDto,
+  ) {
+    return this.planItemService.create(planingId, createPlanItemDto);
   }
 
   @Get()
-  findAll() {
-    return this.planItemService.findAll();
+  findAll(@Param('planingId', ParseIntPipe) planingId: number) {
+    return this.planItemService.findAll(planingId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.planItemService.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.planItemService.findOne(id);
   }
 
   @Patch(':id')
+  @Roles(RoleEnum.PT, RoleEnum.Admin)
   update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updatePlanItemDto: UpdatePlanItemDto,
   ) {
-    return this.planItemService.update(+id, updatePlanItemDto);
+    return this.planItemService.update(id, updatePlanItemDto);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.planItemService.remove(+id);
+  @Roles(RoleEnum.PT, RoleEnum.Admin)
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.planItemService.remove(id);
   }
 }

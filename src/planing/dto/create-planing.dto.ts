@@ -22,10 +22,10 @@ export class CreatePlaningDto {
   @IsString()
   plan_name: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
+  @ApiProperty()
+  @IsNotEmpty()
   @IsDateString()
-  end_date?: string;
+  end_date: string;
 
   @ApiProperty()
   @IsNotEmpty()

@@ -73,3 +73,6 @@ env/
 /ai_service/*.mp4
 /ai_service/output.mp4
 /ai_service/temp_videos/
+
+# Agent
+.agents/
