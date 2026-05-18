@@ -51,20 +51,20 @@ describe('PlaningController', () => {
   describe('findAll', () => {
     it('should delegate to findByPatientId when patient_id provided', async () => {
       const req = { user: { userId: 10, role: 'PT' } };
-      mockPlaningService.findByPatientId.mockResolvedValue([]);
+      mockPlaningService.findByPatientId.mockResolvedValue({ data: [], total: 0 });
 
-      await controller.findAll(5, req);
+      await controller.findAll(5, undefined, undefined, req);
 
-      expect(mockPlaningService.findByPatientId).toHaveBeenCalledWith(5);
+      expect(mockPlaningService.findByPatientId).toHaveBeenCalledWith(5, 1, 20);
     });
 
     it('should delegate to findAll with userId and role', async () => {
       const req = { user: { userId: 10, role: 'PT' } };
-      mockPlaningService.findAll.mockResolvedValue([]);
+      mockPlaningService.findAll.mockResolvedValue({ data: [], total: 0 });
 
-      await controller.findAll(undefined, req);
+      await controller.findAll(undefined, undefined, undefined, req);
 
-      expect(mockPlaningService.findAll).toHaveBeenCalledWith(10, 'PT');
+      expect(mockPlaningService.findAll).toHaveBeenCalledWith(10, 'PT', 1, 20);
     });
   });
 

@@ -109,30 +109,45 @@ export class PlaningService {
    * ดึงแผนการรักษาทั้งหมด
    * ถ้าเป็น Patient → filter เฉพาะ plan ของตัวเอง
    */
-  async findAll(userId?: number, userRole?: string) {
+  async findAll(userId?: number, userRole?: string, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+
     // Patient เห็นเฉพาะ plan ของตัวเอง
     if (userRole === RoleEnum.Patient) {
       const patientProfile = await this.patientRepository.findOne({
         where: { user_id: userId },
       });
-      if (!patientProfile) return [];
+      if (!patientProfile) return { data: [], total: 0, page, limit };
 
-      return this.planingRepository.find({
+      const [data, total] = await this.planingRepository.findAndCount({
         where: { patient_id: patientProfile.id },
         relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
+        take: limit,
+        skip,
+        order: { id: 'DESC' },
       });
+      return { data, total, page, limit };
     }
 
-    return this.planingRepository.find({
+    const [data, total] = await this.planingRepository.findAndCount({
       relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
+      take: limit,
+      skip,
+      order: { id: 'DESC' },
     });
+    return { data, total, page, limit };
   }
 
-  async findByPatientId(patientId: number) {
-    return this.planingRepository.find({
+  async findByPatientId(patientId: number, page = 1, limit = 20) {
+    const skip = (page - 1) * limit;
+    const [data, total] = await this.planingRepository.findAndCount({
       where: { patient_id: patientId },
       relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
+      take: limit,
+      skip,
+      order: { id: 'DESC' },
     });
+    return { data, total, page, limit };
   }
 
   /**

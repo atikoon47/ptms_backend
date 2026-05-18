@@ -5,6 +5,7 @@ import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import {
   Column,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -15,6 +16,7 @@ export class PlanItem {
   @PrimaryGeneratedColumn()
   id: number;
 
+  @Index()
   @Column()
   planing_id: number;
 

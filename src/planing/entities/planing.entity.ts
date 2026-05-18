@@ -5,6 +5,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   OneToMany,
@@ -16,9 +17,11 @@ export class planing {
   @PrimaryGeneratedColumn()
   id: number;
 
+  @Index()
   @Column()
   pt_id: number;
 
+  @Index()
   @Column()
   patient_id: number;
 

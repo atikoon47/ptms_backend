@@ -16,7 +16,7 @@ import { UpdatePlaningDto } from './dto/update-planing.dto';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { RolesGuard, Roles } from 'src/auth/guards/roles.guard';
 import { RoleEnum } from 'src/users/enums/role.enum';
-import { ApiBearerAuth } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 
 @Controller('planing')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -32,11 +32,22 @@ export class PlaningController {
   }
 
   @Get()
-  findAll(@Query('patient_id') patientId?: number, @Request() req?) {
+  @ApiQuery({ name: 'patient_id', required: false })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 20 })
+  findAll(
+    @Query('patient_id') patientId?: number,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Request() req?,
+  ) {
+    const p = page ? +page : 1;
+    const l = limit ? +limit : 20;
+
     if (patientId) {
-      return this.planingService.findByPatientId(+patientId);
+      return this.planingService.findByPatientId(+patientId, p, l);
     }
-    return this.planingService.findAll(req.user.userId, req.user.role);
+    return this.planingService.findAll(req.user.userId, req.user.role, p, l);
   }
 
   @Get(':id')

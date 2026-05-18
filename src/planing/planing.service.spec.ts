@@ -21,6 +21,7 @@ describe('PlaningService', () => {
   const mockPlaningRepository = {
     find: jest.fn(),
     findOne: jest.fn(),
+    findAndCount: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
   };
@@ -220,36 +221,39 @@ describe('PlaningService', () => {
 
   // ===== FIND ALL =====
   describe('findAll', () => {
-    it('should return all plans for PT/Admin', async () => {
+    it('should return paginated plans for PT/Admin', async () => {
       const mockPlans = [{ id: 1 }, { id: 2 }];
-      mockPlaningRepository.find.mockResolvedValue(mockPlans);
+      mockPlaningRepository.findAndCount.mockResolvedValue([mockPlans, 2]);
 
-      const result = await service.findAll(10, RoleEnum.PT);
+      const result = await service.findAll(10, RoleEnum.PT, 1, 20);
 
-      expect(result).toEqual(mockPlans);
+      expect(result).toEqual({ data: mockPlans, total: 2, page: 1, limit: 20 });
     });
 
     it('should return only own plans for Patient', async () => {
       const mockPatientProfile = { id: 5, user_id: 20 };
       mockPatientRepository.findOne.mockResolvedValue(mockPatientProfile);
-      mockPlaningRepository.find.mockResolvedValue([{ id: 1, patient_id: 5 }]);
+      mockPlaningRepository.findAndCount.mockResolvedValue([[{ id: 1, patient_id: 5 }], 1]);
 
-      const result = await service.findAll(20, RoleEnum.Patient);
+      const result = await service.findAll(20, RoleEnum.Patient, 1, 20);
 
-      expect(mockPlaningRepository.find).toHaveBeenCalledWith(
+      expect(mockPlaningRepository.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { patient_id: 5 },
+          take: 20,
+          skip: 0,
         }),
       );
-      expect(result).toHaveLength(1);
+      expect(result.data).toHaveLength(1);
+      expect(result.total).toBe(1);
     });
 
-    it('should return empty array when patient profile not found', async () => {
+    it('should return empty result when patient profile not found', async () => {
       mockPatientRepository.findOne.mockResolvedValue(null);
 
-      const result = await service.findAll(999, RoleEnum.Patient);
+      const result = await service.findAll(999, RoleEnum.Patient, 1, 20);
 
-      expect(result).toEqual([]);
+      expect(result).toEqual({ data: [], total: 0, page: 1, limit: 20 });
     });
   });
 
