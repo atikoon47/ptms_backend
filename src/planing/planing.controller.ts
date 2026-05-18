@@ -17,6 +17,7 @@ import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { RolesGuard, Roles } from 'src/auth/guards/roles.guard';
 import { RoleEnum } from 'src/users/enums/role.enum';
 import { ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { FindPlaningQueryDto } from './dto/find-planing-query.dto';
 
 @Controller('planing')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -27,27 +28,29 @@ export class PlaningController {
   @Post()
   @Roles(RoleEnum.PT, RoleEnum.Admin)
   create(@Body() createPlaningDto: CreatePlaningDto, @Request() req) {
-    const user_id = req.user.userId;
-    return this.planingService.create(createPlaningDto, user_id);
+    return this.planingService.create(createPlaningDto, req.user.userId);
   }
 
   @Get()
   @ApiQuery({ name: 'patient_id', required: false })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 20 })
-  findAll(
-    @Query('patient_id') patientId?: number,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Request() req?,
-  ) {
-    const p = page ? +page : 1;
-    const l = limit ? +limit : 20;
-
-    if (patientId) {
-      return this.planingService.findByPatientId(+patientId, p, l);
+  findAll(@Query() query: FindPlaningQueryDto, @Request() req?) {
+    if (query.patient_id) {
+      return this.planingService.findByPatientId(
+        query.patient_id,
+        req.user.userId,
+        req.user.role,
+        query.page,
+        query.limit,
+      );
     }
-    return this.planingService.findAll(req.user.userId, req.user.role, p, l);
+    return this.planingService.findAll(
+      req.user.userId,
+      req.user.role,
+      query.page,
+      query.limit,
+    );
   }
 
   @Get(':id')
@@ -62,12 +65,17 @@ export class PlaningController {
     @Body() updatePlaningDto: UpdatePlaningDto,
     @Request() req,
   ) {
-    return this.planingService.update(+id, updatePlaningDto, req.user.userId);
+    return this.planingService.update(
+      +id,
+      updatePlaningDto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Delete(':id')
   @Roles(RoleEnum.PT, RoleEnum.Admin)
   remove(@Param('id') id: string, @Request() req) {
-    return this.planingService.remove(+id, req.user.userId);
+    return this.planingService.remove(+id, req.user.userId, req.user.role);
   }
 }

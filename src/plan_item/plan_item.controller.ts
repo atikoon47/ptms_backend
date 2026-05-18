@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   ParseIntPipe,
+  Request,
 } from '@nestjs/common';
 import { PlanItemService } from './plan_item.service';
 import { CreatePlanItemDto } from './dto/create-plan_item.dto';
@@ -28,8 +29,14 @@ export class PlanItemController {
   create(
     @Param('planingId', ParseIntPipe) planingId: number,
     @Body() createPlanItemDto: CreatePlanItemDto,
+    @Request() req,
   ) {
-    return this.planItemService.create(planingId, createPlanItemDto);
+    return this.planItemService.create(
+      planingId,
+      createPlanItemDto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Get()
@@ -38,22 +45,42 @@ export class PlanItemController {
   }
 
   @Get(':id')
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.planItemService.findOne(id);
+  findOne(
+    @Param('planingId', ParseIntPipe) planingId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.planItemService.findOne(id, planingId);
   }
 
   @Patch(':id')
   @Roles(RoleEnum.PT, RoleEnum.Admin)
   update(
+    @Param('planingId', ParseIntPipe) planingId: number,
     @Param('id', ParseIntPipe) id: number,
     @Body() updatePlanItemDto: UpdatePlanItemDto,
+    @Request() req,
   ) {
-    return this.planItemService.update(id, updatePlanItemDto);
+    return this.planItemService.update(
+      id,
+      planingId,
+      updatePlanItemDto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Delete(':id')
   @Roles(RoleEnum.PT, RoleEnum.Admin)
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.planItemService.remove(id);
+  remove(
+    @Param('planingId', ParseIntPipe) planingId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req,
+  ) {
+    return this.planItemService.remove(
+      id,
+      planingId,
+      req.user.userId,
+      req.user.role,
+    );
   }
 }

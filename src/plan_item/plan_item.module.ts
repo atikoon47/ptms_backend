@@ -5,9 +5,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { PlanItem } from './entities/plan_item.entity';
 import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { planing } from 'src/planing/entities/planing.entity';
+import { pt } from 'src/pt/entities/pt.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PlanItem, PtVideo, planing])],
+  imports: [TypeOrmModule.forFeature([PlanItem, PtVideo, planing, pt])],
   controllers: [PlanItemController],
   providers: [PlanItemService],
   exports: [PlanItemService],

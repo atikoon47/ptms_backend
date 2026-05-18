@@ -7,7 +7,7 @@ import {
 import { CreatePlaningDto } from './dto/create-planing.dto';
 import { UpdatePlaningDto } from './dto/update-planing.dto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { planing } from './entities/planing.entity';
 import { pt } from 'src/pt/entities/pt.entity';
 import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
@@ -34,42 +34,67 @@ export class PlaningService {
     private readonly dataSource: DataSource,
   ) {}
 
+  private sortPlanItems<T extends { plan_items?: PlanItem[] }>(plan: T): T {
+    if (plan.plan_items?.length) {
+      plan.plan_items = [...plan.plan_items].sort((a, b) => a.id - b.id);
+    }
+    return plan;
+  }
+
+  private sortPlanItemsInList<T extends { plan_items?: PlanItem[] }>(
+    plans: T[],
+  ): T[] {
+    return plans.map((plan) => this.sortPlanItems(plan));
+  }
+
   /**
-   * สร้างแผนการรักษาพร้อม plan_items ภายใน transaction
-   * เฉพาะ PT เท่านั้นที่เรียกได้ (controller จัดการ role guard)
+   * Create a treatment plan with plan_items inside a transaction.
+   * Only PT can create (controller handles role guard).
+   * Admin is allowed by guard but will get a clear error since they have no PT profile.
    */
-  async create(createPlaningDto: CreatePlaningDto, user_id: number) {
-    // Role guard รับประกันว่า user เป็น PT เสมอ → ptProfile ไม่มีทาง null
-    const ptProfile = await this.ptRepository.findOne({ where: { user_id } });
+  async create(createPlaningDto: CreatePlaningDto, userId: number) {
+    const ptProfile = await this.ptRepository.findOne({
+      where: { user_id: userId },
+    });
+    if (!ptProfile) {
+      throw new ForbiddenException(
+        'Only users with a PT profile can create treatment plans',
+      );
+    }
+
     const { plan_items, end_date, ...planData } = createPlaningDto;
 
-    // Validate ว่า patient_id มีจริง
+    // Validate patient exists
     const patientExists = await this.patientRepository.findOne({
       where: { id: createPlaningDto.patient_id },
     });
     if (!patientExists) {
-      throw new NotFoundException('ไม่พบข้อมูลผู้ป่วยที่ระบุ');
+      throw new NotFoundException('Patient not found');
     }
 
-    // Validate end_date ต้องไม่เป็นวันในอดีต (treatment-plan-domain skill)
+    // Validate end_date must be in the future
     const endDate = new Date(end_date);
     if (endDate <= new Date()) {
-      throw new BadRequestException('end_date ต้องเป็นวันที่ในอนาคต');
+      throw new BadRequestException('end_date must be a future date');
     }
 
-    // Validate ว่า pt_video ที่อ้างอิงมีอยู่จริง (pt_video เป็นคลังกลาง PT ทุกคนใช้ได้)
+    // Batch validate pt_video IDs (single query instead of N+1 loop)
     if (plan_items?.length > 0) {
-      for (const item of plan_items) {
-        const ptVideo = await this.ptVideoRepository.findOne({
-          where: { id: item.pt_video_id },
-        });
-        if (!ptVideo) {
-          throw new NotFoundException(`ไม่พบวิดีโอท่าตัวอย่าง #${item.pt_video_id}`);
-        }
+      const videoIds = plan_items.map((item) => item.pt_video_id);
+      const uniqueIds = [...new Set(videoIds)];
+      const foundVideos = await this.ptVideoRepository.find({
+        where: { id: In(uniqueIds) },
+      });
+      if (foundVideos.length !== uniqueIds.length) {
+        const foundIds = new Set(foundVideos.map((v) => v.id));
+        const missing = uniqueIds.filter((id) => !foundIds.has(id));
+        throw new NotFoundException(
+          `PT video not found: #${missing.join(', #')}`,
+        );
       }
     }
 
-    // ใช้ Transaction ครอบทั้งหมด — ถ้า plan_item ตัวใดตัวหนึ่ง fail จะ rollback ทั้งหมด
+    // Wrap in transaction — if any plan_item fails, rollback everything
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
@@ -77,7 +102,7 @@ export class PlaningService {
     try {
       const newPlan = await queryRunner.manager.save(planing, {
         ...planData,
-        pt_id: ptProfile!.id,
+        pt_id: ptProfile.id,
         status: 'ACTIVE',
         end_date: new Date(end_date),
       } as Partial<planing>);
@@ -92,11 +117,11 @@ export class PlaningService {
 
       await queryRunner.commitTransaction();
 
-      // Return ข้อมูลครบพร้อม relations
-      return this.planingRepository.findOne({
+      const createdPlan = await this.planingRepository.findOne({
         where: { id: newPlan.id },
         relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
       });
+      return createdPlan ? this.sortPlanItems(createdPlan) : createdPlan;
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
@@ -106,13 +131,13 @@ export class PlaningService {
   }
 
   /**
-   * ดึงแผนการรักษาทั้งหมด
-   * ถ้าเป็น Patient → filter เฉพาะ plan ของตัวเอง
+   * Get all treatment plans with pagination.
+   * Patient sees only their own plans.
+   * PT/Admin sees all.
    */
   async findAll(userId?: number, userRole?: string, page = 1, limit = 20) {
     const skip = (page - 1) * limit;
 
-    // Patient เห็นเฉพาะ plan ของตัวเอง
     if (userRole === RoleEnum.Patient) {
       const patientProfile = await this.patientRepository.findOne({
         where: { user_id: userId },
@@ -126,7 +151,27 @@ export class PlaningService {
         skip,
         order: { id: 'DESC' },
       });
-      return { data, total, page, limit };
+      return { data: this.sortPlanItemsInList(data), total, page, limit };
+    }
+
+    if (userRole === RoleEnum.PT) {
+      const ptProfile = await this.ptRepository.findOne({
+        where: { user_id: userId },
+      });
+      if (!ptProfile) {
+        throw new ForbiddenException(
+          'Only users with a PT profile can view PT plans',
+        );
+      }
+
+      const [data, total] = await this.planingRepository.findAndCount({
+        where: { pt_id: ptProfile.id },
+        relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
+        take: limit,
+        skip,
+        order: { id: 'DESC' },
+      });
+      return { data: this.sortPlanItemsInList(data), total, page, limit };
     }
 
     const [data, total] = await this.planingRepository.findAndCount({
@@ -135,10 +180,31 @@ export class PlaningService {
       skip,
       order: { id: 'DESC' },
     });
-    return { data, total, page, limit };
+    return { data: this.sortPlanItemsInList(data), total, page, limit };
   }
 
-  async findByPatientId(patientId: number, page = 1, limit = 20) {
+  /**
+   * Get plans by patient_id with role-based access control.
+   * Patient can only query their own patient_id.
+   * PT/Admin can query any patient_id.
+   */
+  async findByPatientId(
+    patientId: number,
+    userId: number,
+    userRole: string,
+    page = 1,
+    limit = 20,
+  ) {
+    // Patient can only see their own plans
+    if (userRole === RoleEnum.Patient) {
+      const patientProfile = await this.patientRepository.findOne({
+        where: { user_id: userId },
+      });
+      if (!patientProfile || patientProfile.id !== patientId) {
+        throw new ForbiddenException('You can only view your own plans');
+      }
+    }
+
     const skip = (page - 1) * limit;
     const [data, total] = await this.planingRepository.findAndCount({
       where: { patient_id: patientId },
@@ -147,12 +213,12 @@ export class PlaningService {
       skip,
       order: { id: 'DESC' },
     });
-    return { data, total, page, limit };
+    return { data: this.sortPlanItemsInList(data), total, page, limit };
   }
 
   /**
-   * ดึงแผนการรักษาตาม ID
-   * Patient ดูได้เฉพาะ plan ของตัวเอง
+   * Get a single treatment plan by ID.
+   * Patient can only view their own plan.
    */
   async findOne(id: number, userId?: number, userRole?: string) {
     const plan = await this.planingRepository.findOne({
@@ -161,70 +227,90 @@ export class PlaningService {
     });
 
     if (!plan) {
-      throw new NotFoundException(`ไม่พบแผนการรักษา #${id}`);
+      throw new NotFoundException(`Treatment plan #${id} not found`);
     }
 
-    // Patient ดูได้เฉพาะ plan ของตัวเอง
     if (userRole === RoleEnum.Patient) {
       const patientProfile = await this.patientRepository.findOne({
         where: { user_id: userId },
       });
       if (plan.patient_id !== patientProfile?.id) {
-        throw new ForbiddenException('คุณดูได้เฉพาะแผนการรักษาของตัวเอง');
+        throw new ForbiddenException('You can only view your own plans');
       }
     }
 
-    return plan;
+    return this.sortPlanItems(plan);
   }
 
   /**
-   * แก้ไขแผนการรักษา — เฉพาะ PT เจ้าของเท่านั้น
+   * Update a treatment plan.
+   * PT owner only. Admin can update any plan.
    */
-  async update(id: number, updatePlaningDto: UpdatePlaningDto, userId: number) {
+  async update(
+    id: number,
+    updatePlaningDto: UpdatePlaningDto,
+    userId: number,
+    userRole: string,
+  ) {
     const plan = await this.planingRepository.findOne({ where: { id } });
     if (!plan) {
-      throw new NotFoundException(`ไม่พบแผนการรักษา #${id}`);
+      throw new NotFoundException(`Treatment plan #${id} not found`);
     }
 
-    // Ownership check — PT เจ้าของเท่านั้นที่แก้ได้
-    const ptProfile = await this.ptRepository.findOne({ where: { user_id: userId } });
-    if (plan.pt_id !== ptProfile?.id) {
-      throw new ForbiddenException('แก้ได้เฉพาะแผนที่คุณสร้างเอง');
+    // Admin can update any plan, PT must own it
+    if (userRole !== RoleEnum.Admin) {
+      const ptProfile = await this.ptRepository.findOne({
+        where: { user_id: userId },
+      });
+      if (plan.pt_id !== ptProfile?.id) {
+        throw new ForbiddenException(
+          'You can only update plans you created',
+        );
+      }
     }
 
-    // แยก plan_items ออก เพราะ update ไม่ควรจัดการ nested items ตรงนี้
+    // Strip plan_items — nested items should be managed via plan-items endpoint
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { plan_items, ...updateData } = updatePlaningDto;
 
     await this.planingRepository.update(id, updateData);
-    return this.planingRepository.findOne({
+    const updatedPlan = await this.planingRepository.findOne({
       where: { id },
       relations: ['plan_items', 'plan_items.pt_video', 'pt', 'patient'],
     });
+    return updatedPlan ? this.sortPlanItems(updatedPlan) : updatedPlan;
   }
 
   /**
-   * ลบแผนการรักษา — เฉพาะ PT เจ้าของเท่านั้น
+   * Delete a treatment plan.
+   * PT owner only. Admin can delete any plan.
+   * Cannot delete if patient videos are linked.
    */
-  async remove(id: number, userId: number) {
+  async remove(id: number, userId: number, userRole: string) {
     const plan = await this.planingRepository.findOne({ where: { id } });
     if (!plan) {
-      throw new NotFoundException(`ไม่พบแผนการรักษา #${id}`);
+      throw new NotFoundException(`Treatment plan #${id} not found`);
     }
 
-    // Ownership check
-    const ptProfile = await this.ptRepository.findOne({ where: { user_id: userId } });
-    if (plan.pt_id !== ptProfile?.id) {
-      throw new ForbiddenException('ลบได้เฉพาะแผนที่คุณสร้างเอง');
+    // Admin can delete any plan, PT must own it
+    if (userRole !== RoleEnum.Admin) {
+      const ptProfile = await this.ptRepository.findOne({
+        where: { user_id: userId },
+      });
+      if (plan.pt_id !== ptProfile?.id) {
+        throw new ForbiddenException(
+          'You can only delete plans you created',
+        );
+      }
     }
 
-    // ตรวจว่ามี patient_video ผูกอยู่กับ plan นี้ไหม (treatment-plan-domain skill)
+    // Check dependent patient videos before deletion
     const dependentVideos = await this.patientVideoRepository.count({
       where: { planing_id: id },
     });
     if (dependentVideos > 0) {
       throw new BadRequestException(
-        `ไม่สามารถลบได้ มีวิดีโอผู้ป่วย ${dependentVideos} รายการผูกอยู่กับแผนนี้`,
+        `Cannot delete: ${dependentVideos} patient video(s) linked to this plan`,
       );
     }
 

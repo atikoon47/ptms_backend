@@ -76,3 +76,6 @@ env/
 
 # Agent
 .agents/
+
+# LOG detail 
+/PLANING_PLAN_ITEM_CHANGE_SUMMARY.md

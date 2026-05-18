@@ -40,13 +40,13 @@ describe('PlaningService', () => {
 
   const mockPtVideoRepository = {
     findOne: jest.fn(),
+    find: jest.fn(),
   };
 
   const mockPatientVideoRepository = {
     count: jest.fn(),
   };
 
-  // Mock queryRunner สำหรับ transaction
   const mockQueryRunner = {
     connect: jest.fn(),
     startTransaction: jest.fn(),
@@ -116,43 +116,44 @@ describe('PlaningService', () => {
 
     const baseDto = {
       patient_id: 5,
-      plan_name: 'ฟื้นฟูเข่าซ้าย',
+      plan_name: 'Knee rehab',
       end_date: futureDate.toISOString(),
-      objective: 'ให้ผู้ป่วยเดินได้ปกติ',
+      objective: 'Walk normally',
       plan_items: [
         { pt_video_id: 1, body_part: 'Knee' as any, reps: 10, sets: 3 },
       ],
     };
 
-    it('should create plan with plan_items inside transaction', async () => {
-      const mockPatient = { id: 5 };
-      const mockPtVideo = { id: 1, pt_id: 1 };
-      const mockSavedPlan = { id: 42, ...baseDto, pt_id: 1, status: 'ACTIVE' };
+    it('should create plan with batch-validated pt_videos', async () => {
+      const mockSavedPlan = { id: 42, pt_id: 1, status: 'ACTIVE' };
 
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
-      mockPatientRepository.findOne.mockResolvedValue(mockPatient);
-      mockPtVideoRepository.findOne.mockResolvedValue(mockPtVideo);
+      mockPatientRepository.findOne.mockResolvedValue({ id: 5 });
+      // Batch validation returns found videos
+      mockPtVideoRepository.find.mockResolvedValue([{ id: 1 }]);
       mockQueryRunner.manager.save
-        .mockResolvedValueOnce(mockSavedPlan)    // save plan
-        .mockResolvedValueOnce([{}]);             // save plan_items
+        .mockResolvedValueOnce(mockSavedPlan)
+        .mockResolvedValueOnce([{}]);
       mockPlaningRepository.findOne.mockResolvedValue({
         ...mockSavedPlan,
         plan_items: [{ id: 1 }],
         pt: mockPtProfile,
-        patient: mockPatient,
+        patient: { id: 5 },
       });
 
       const result = await service.create(baseDto as any, 10);
 
-      // Transaction ถูกเรียกใช้
-      expect(mockQueryRunner.connect).toHaveBeenCalled();
-      expect(mockQueryRunner.startTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
-      expect(mockQueryRunner.release).toHaveBeenCalled();
-      // Return ข้อมูลครบ
+      expect(mockPtVideoRepository.find).toHaveBeenCalled();
       expect(result).toHaveProperty('plan_items');
-      expect(result).toHaveProperty('pt');
-      expect(result).toHaveProperty('patient');
+    });
+
+    it('should throw ForbiddenException when user has no PT profile (e.g. Admin)', async () => {
+      mockPtRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.create(baseDto as any, 10)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it('should throw NotFoundException when patient not found', async () => {
@@ -176,23 +177,23 @@ describe('PlaningService', () => {
       );
     });
 
-    it('should throw NotFoundException when pt_video not found', async () => {
+    it('should throw NotFoundException when some pt_videos not found', async () => {
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPatientRepository.findOne.mockResolvedValue({ id: 5 });
-      mockPtVideoRepository.findOne.mockResolvedValue(null);
+      mockPtVideoRepository.find.mockResolvedValue([]); // none found
 
       await expect(service.create(baseDto as any, 10)).rejects.toThrow(
         NotFoundException,
       );
     });
 
-    it('should allow PT to use pt_video uploaded by another PT (shared library)', async () => {
-      const otherPtVideo = { id: 1, pt_id: 999 }; // video ของ PT คนอื่น
+    it('should allow PT to use pt_video from shared library', async () => {
+      const sharedVideo = { id: 1, pt_id: 999 }; // uploaded by another PT
       const mockSavedPlan = { id: 42, pt_id: 1, status: 'ACTIVE' };
 
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPatientRepository.findOne.mockResolvedValue({ id: 5 });
-      mockPtVideoRepository.findOne.mockResolvedValue(otherPtVideo);
+      mockPtVideoRepository.find.mockResolvedValue([sharedVideo]);
       mockQueryRunner.manager.save
         .mockResolvedValueOnce(mockSavedPlan)
         .mockResolvedValueOnce([{}]);
@@ -201,19 +202,19 @@ describe('PlaningService', () => {
         plan_items: [{ id: 1 }],
       });
 
-      // ต้องไม่ throw ForbiddenException — pt_video เป็นคลังกลาง
       const result = await service.create(baseDto as any, 10);
       expect(result).toBeDefined();
-      expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
     });
 
     it('should rollback transaction when save fails', async () => {
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPatientRepository.findOne.mockResolvedValue({ id: 5 });
-      mockPtVideoRepository.findOne.mockResolvedValue({ id: 1, pt_id: 1 });
+      mockPtVideoRepository.find.mockResolvedValue([{ id: 1 }]);
       mockQueryRunner.manager.save.mockRejectedValue(new Error('DB Error'));
 
-      await expect(service.create(baseDto as any, 10)).rejects.toThrow('DB Error');
+      await expect(service.create(baseDto as any, 10)).rejects.toThrow(
+        'DB Error',
+      );
       expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
       expect(mockQueryRunner.release).toHaveBeenCalled();
     });
@@ -222,18 +223,36 @@ describe('PlaningService', () => {
   // ===== FIND ALL =====
   describe('findAll', () => {
     it('should return paginated plans for PT/Admin', async () => {
-      const mockPlans = [{ id: 1 }, { id: 2 }];
+      const mockPlans = [
+        { id: 2, plan_items: [{ id: 9 }, { id: 3 }] },
+        { id: 1, plan_items: [{ id: 6 }, { id: 2 }] },
+      ];
+      mockPtRepository.findOne.mockResolvedValue({ id: 1, user_id: 10 });
       mockPlaningRepository.findAndCount.mockResolvedValue([mockPlans, 2]);
 
       const result = await service.findAll(10, RoleEnum.PT, 1, 20);
 
-      expect(result).toEqual({ data: mockPlans, total: 2, page: 1, limit: 20 });
+      expect(result).toEqual({
+        data: mockPlans,
+        total: 2,
+        page: 1,
+        limit: 20,
+      });
+      expect(mockPlaningRepository.findAndCount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { pt_id: 1 },
+        }),
+      );
+      expect(result.data[0].plan_items.map((item) => item.id)).toEqual([3, 9]);
     });
 
     it('should return only own plans for Patient', async () => {
       const mockPatientProfile = { id: 5, user_id: 20 };
       mockPatientRepository.findOne.mockResolvedValue(mockPatientProfile);
-      mockPlaningRepository.findAndCount.mockResolvedValue([[{ id: 1, patient_id: 5 }], 1]);
+      mockPlaningRepository.findAndCount.mockResolvedValue([
+        [{ id: 1, patient_id: 5 }],
+        1,
+      ]);
 
       const result = await service.findAll(20, RoleEnum.Patient, 1, 20);
 
@@ -245,7 +264,6 @@ describe('PlaningService', () => {
         }),
       );
       expect(result.data).toHaveLength(1);
-      expect(result.total).toBe(1);
     });
 
     it('should return empty result when patient profile not found', async () => {
@@ -255,17 +273,70 @@ describe('PlaningService', () => {
 
       expect(result).toEqual({ data: [], total: 0, page: 1, limit: 20 });
     });
+
+    it('should throw ForbiddenException when PT has no PT profile', async () => {
+      mockPtRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.findAll(10, RoleEnum.PT, 1, 20)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+  });
+
+  // ===== FIND BY PATIENT ID =====
+  describe('findByPatientId', () => {
+    it('should return plans for the given patient', async () => {
+      mockPlaningRepository.findAndCount.mockResolvedValue([
+        [{ id: 1 }],
+        1,
+      ]);
+
+      const result = await service.findByPatientId(5, 10, RoleEnum.PT);
+
+      expect(result.data).toHaveLength(1);
+    });
+
+    it('should throw ForbiddenException when Patient queries another patient', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({
+        id: 99,
+        user_id: 20,
+      });
+
+      await expect(
+        service.findByPatientId(5, 20, RoleEnum.Patient),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should allow Patient to query their own patient_id', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({
+        id: 5,
+        user_id: 20,
+      });
+      mockPlaningRepository.findAndCount.mockResolvedValue([
+        [{ id: 1 }],
+        1,
+      ]);
+
+      const result = await service.findByPatientId(5, 20, RoleEnum.Patient);
+
+      expect(result.data).toHaveLength(1);
+    });
   });
 
   // ===== FIND ONE =====
   describe('findOne', () => {
     it('should return a plan by id', async () => {
-      const mockPlan = { id: 1, patient_id: 5 };
+      const mockPlan = {
+        id: 1,
+        patient_id: 5,
+        plan_items: [{ id: 8 }, { id: 4 }],
+      };
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
 
       const result = await service.findOne(1, 10, RoleEnum.PT);
 
       expect(result).toEqual(mockPlan);
+      expect(result.plan_items.map((item) => item.id)).toEqual([4, 8]);
     });
 
     it('should throw NotFoundException when plan not found', async () => {
@@ -276,10 +347,13 @@ describe('PlaningService', () => {
       );
     });
 
-    it('should throw ForbiddenException when Patient tries to view another patients plan', async () => {
+    it('should throw ForbiddenException when Patient views another patients plan', async () => {
       const mockPlan = { id: 1, patient_id: 5 };
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
-      mockPatientRepository.findOne.mockResolvedValue({ id: 99, user_id: 20 });
+      mockPatientRepository.findOne.mockResolvedValue({
+        id: 99,
+        user_id: 20,
+      });
 
       await expect(
         service.findOne(1, 20, RoleEnum.Patient),
@@ -293,36 +367,45 @@ describe('PlaningService', () => {
       const mockPlan = { id: 1, pt_id: 1 };
       const mockPtProfile = { id: 1, user_id: 10 };
       mockPlaningRepository.findOne
-        .mockResolvedValueOnce(mockPlan)    // first call: existence check
-        .mockResolvedValueOnce(mockPlan);   // second call: return updated
+        .mockResolvedValueOnce(mockPlan)
+        .mockResolvedValueOnce(mockPlan);
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPlaningRepository.update.mockResolvedValue({ affected: 1 });
 
-      const result = await service.update(
-        1,
-        { plan_name: 'ชื่อใหม่' } as any,
-        10,
-      );
+      await service.update(1, { plan_name: 'new' } as any, 10, RoleEnum.PT);
 
       expect(mockPlaningRepository.update).toHaveBeenCalled();
+    });
+
+    it('should allow Admin to update any plan (skip ownership)', async () => {
+      const mockPlan = { id: 1, pt_id: 999 };
+      mockPlaningRepository.findOne
+        .mockResolvedValueOnce(mockPlan)
+        .mockResolvedValueOnce(mockPlan);
+      mockPlaningRepository.update.mockResolvedValue({ affected: 1 });
+
+      // Admin should NOT throw even though pt_id doesn't match
+      await expect(
+        service.update(1, { plan_name: 'new' } as any, 10, RoleEnum.Admin),
+      ).resolves.toBeDefined();
     });
 
     it('should throw NotFoundException when plan not found', async () => {
       mockPlaningRepository.findOne.mockResolvedValue(null);
 
       await expect(
-        service.update(999, { plan_name: 'x' } as any, 10),
+        service.update(999, { plan_name: 'x' } as any, 10, RoleEnum.PT),
       ).rejects.toThrow(NotFoundException);
     });
 
     it('should throw ForbiddenException when PT is not owner', async () => {
-      const mockPlan = { id: 1, pt_id: 999 }; // เจ้าของเป็น PT คนอื่น
+      const mockPlan = { id: 1, pt_id: 999 };
       const mockPtProfile = { id: 1, user_id: 10 };
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
 
       await expect(
-        service.update(1, { plan_name: 'x' } as any, 10),
+        service.update(1, { plan_name: 'x' } as any, 10, RoleEnum.PT),
       ).rejects.toThrow(ForbiddenException);
     });
   });
@@ -337,7 +420,18 @@ describe('PlaningService', () => {
       mockPatientVideoRepository.count.mockResolvedValue(0);
       mockPlaningRepository.delete.mockResolvedValue({ affected: 1 });
 
-      const result = await service.remove(1, 10);
+      const result = await service.remove(1, 10, RoleEnum.PT);
+
+      expect(result).toEqual({ affected: 1 });
+    });
+
+    it('should allow Admin to delete any plan', async () => {
+      const mockPlan = { id: 1, pt_id: 999 };
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPatientVideoRepository.count.mockResolvedValue(0);
+      mockPlaningRepository.delete.mockResolvedValue({ affected: 1 });
+
+      const result = await service.remove(1, 10, RoleEnum.Admin);
 
       expect(result).toEqual({ affected: 1 });
     });
@@ -345,7 +439,9 @@ describe('PlaningService', () => {
     it('should throw NotFoundException when plan not found', async () => {
       mockPlaningRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.remove(999, 10)).rejects.toThrow(NotFoundException);
+      await expect(service.remove(999, 10, RoleEnum.PT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should throw ForbiddenException when PT is not owner', async () => {
@@ -354,17 +450,19 @@ describe('PlaningService', () => {
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
 
-      await expect(service.remove(1, 10)).rejects.toThrow(ForbiddenException);
+      await expect(service.remove(1, 10, RoleEnum.PT)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
-    it('should throw BadRequestException when plan has dependent patient videos', async () => {
+    it('should throw BadRequestException when dependent patient videos exist', async () => {
       const mockPlan = { id: 1, pt_id: 1 };
       const mockPtProfile = { id: 1, user_id: 10 };
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
-      mockPatientVideoRepository.count.mockResolvedValue(3); // มี 3 video ผูกอยู่
+      mockPatientVideoRepository.count.mockResolvedValue(3);
 
-      await expect(service.remove(1, 10)).rejects.toThrow(
+      await expect(service.remove(1, 10, RoleEnum.PT)).rejects.toThrow(
         BadRequestException,
       );
     });

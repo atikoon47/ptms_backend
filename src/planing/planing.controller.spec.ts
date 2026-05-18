@@ -49,22 +49,39 @@ describe('PlaningController', () => {
   });
 
   describe('findAll', () => {
-    it('should delegate to findByPatientId when patient_id provided', async () => {
+    it('should pass userId and role to findByPatientId', async () => {
       const req = { user: { userId: 10, role: 'PT' } };
-      mockPlaningService.findByPatientId.mockResolvedValue({ data: [], total: 0 });
+      mockPlaningService.findByPatientId.mockResolvedValue({
+        data: [],
+        total: 0,
+      });
 
-      await controller.findAll(5, undefined, undefined, req);
+      await controller.findAll({ patient_id: 5, page: 1, limit: 20 }, req);
 
-      expect(mockPlaningService.findByPatientId).toHaveBeenCalledWith(5, 1, 20);
+      expect(mockPlaningService.findByPatientId).toHaveBeenCalledWith(
+        5,
+        10,
+        'PT',
+        1,
+        20,
+      );
     });
 
     it('should delegate to findAll with userId and role', async () => {
       const req = { user: { userId: 10, role: 'PT' } };
-      mockPlaningService.findAll.mockResolvedValue({ data: [], total: 0 });
+      mockPlaningService.findAll.mockResolvedValue({
+        data: [],
+        total: 0,
+      });
 
-      await controller.findAll(undefined, undefined, undefined, req);
+      await controller.findAll({ page: 1, limit: 20 }, req);
 
-      expect(mockPlaningService.findAll).toHaveBeenCalledWith(10, 'PT', 1, 20);
+      expect(mockPlaningService.findAll).toHaveBeenCalledWith(
+        10,
+        'PT',
+        1,
+        20,
+      );
     });
   });
 
@@ -75,30 +92,39 @@ describe('PlaningController', () => {
 
       await controller.findOne('1', req);
 
-      expect(mockPlaningService.findOne).toHaveBeenCalledWith(1, 20, 'Patient');
+      expect(mockPlaningService.findOne).toHaveBeenCalledWith(
+        1,
+        20,
+        'Patient',
+      );
     });
   });
 
   describe('update', () => {
-    it('should pass userId to service for ownership check', async () => {
+    it('should pass userId and role to service', async () => {
       const dto = { plan_name: 'updated' } as any;
-      const req = { user: { userId: 10 } };
+      const req = { user: { userId: 10, role: 'PT' } };
       mockPlaningService.update.mockResolvedValue({ id: 1 });
 
       await controller.update('1', dto, req);
 
-      expect(mockPlaningService.update).toHaveBeenCalledWith(1, dto, 10);
+      expect(mockPlaningService.update).toHaveBeenCalledWith(
+        1,
+        dto,
+        10,
+        'PT',
+      );
     });
   });
 
   describe('remove', () => {
-    it('should pass userId to service for ownership check', async () => {
-      const req = { user: { userId: 10 } };
+    it('should pass userId and role to service', async () => {
+      const req = { user: { userId: 10, role: 'PT' } };
       mockPlaningService.remove.mockResolvedValue({ affected: 1 });
 
       await controller.remove('1', req);
 
-      expect(mockPlaningService.remove).toHaveBeenCalledWith(1, 10);
+      expect(mockPlaningService.remove).toHaveBeenCalledWith(1, 10, 'PT');
     });
   });
 });

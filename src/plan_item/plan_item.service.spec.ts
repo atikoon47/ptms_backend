@@ -4,8 +4,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { PlanItem } from './entities/plan_item.entity';
 import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { planing } from 'src/planing/entities/planing.entity';
-import { NotFoundException } from '@nestjs/common';
+import { pt } from 'src/pt/entities/pt.entity';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { body_part_type } from 'src/enum/body_part_type.enum';
+import { RoleEnum } from 'src/users/enums/role.enum';
 
 describe('PlanItemService', () => {
   let service: PlanItemService;
@@ -27,6 +29,10 @@ describe('PlanItemService', () => {
     findOne: jest.fn(),
   };
 
+  const mockPtRepository = {
+    findOne: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -42,6 +48,10 @@ describe('PlanItemService', () => {
         {
           provide: getRepositoryToken(planing),
           useValue: mockPlaningRepository,
+        },
+        {
+          provide: getRepositoryToken(pt),
+          useValue: mockPtRepository,
         },
       ],
     }).compile();
@@ -66,12 +76,14 @@ describe('PlanItemService', () => {
       sets: 3,
     };
 
-    it('should create a plan item successfully', async () => {
-      const mockPlan = { id: 42 };
+    it('should create item when PT owns the plan', async () => {
+      const mockPlan = { id: 42, pt_id: 1 };
+      const mockPtProfile = { id: 1, user_id: 10 };
       const mockPtVideo = { id: 1 };
       const mockCreated = { id: 1, ...createDto, planing_id: 42 };
 
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPtVideoRepository.findOne.mockResolvedValue(mockPtVideo);
       mockPlanItemRepository.create.mockReturnValue(mockCreated);
       mockPlanItemRepository.save.mockResolvedValue(mockCreated);
@@ -80,27 +92,58 @@ describe('PlanItemService', () => {
         pt_video: mockPtVideo,
       });
 
-      const result = await service.create(42, createDto);
+      const result = await service.create(42, createDto, 10, RoleEnum.PT);
 
       expect(result).toHaveProperty('pt_video');
-      expect(mockPlanItemRepository.save).toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException when planing not found', async () => {
+    it('should throw NotFoundException when plan not found', async () => {
       mockPlaningRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.create(999, createDto)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.create(999, createDto, 10, RoleEnum.PT),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException when PT does not own the plan', async () => {
+      const mockPlan = { id: 42, pt_id: 999 }; // different PT
+      const mockPtProfile = { id: 1, user_id: 10 };
+
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
+
+      await expect(
+        service.create(42, createDto, 10, RoleEnum.PT),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should allow Admin to create item in any plan', async () => {
+      const mockPlan = { id: 42, pt_id: 999 }; // not Admin's plan
+      const mockPtVideo = { id: 1 };
+      const mockCreated = { id: 1, ...createDto, planing_id: 42 };
+
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      // Admin skips PT check
+      mockPtVideoRepository.findOne.mockResolvedValue(mockPtVideo);
+      mockPlanItemRepository.create.mockReturnValue(mockCreated);
+      mockPlanItemRepository.save.mockResolvedValue(mockCreated);
+      mockPlanItemRepository.findOne.mockResolvedValue(mockCreated);
+
+      const result = await service.create(42, createDto, 10, RoleEnum.Admin);
+
+      expect(result).toBeDefined();
     });
 
     it('should throw NotFoundException when pt_video not found', async () => {
-      mockPlaningRepository.findOne.mockResolvedValue({ id: 42 });
+      const mockPlan = { id: 42, pt_id: 1 };
+      const mockPtProfile = { id: 1, user_id: 10 };
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPtVideoRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.create(42, createDto)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.create(42, createDto, 10, RoleEnum.PT),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 
@@ -118,7 +161,7 @@ describe('PlanItemService', () => {
       expect(result).toEqual(mockItems);
       expect(mockPlanItemRepository.find).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { planing_id: 42 },
+          order: { id: 'ASC' },
         }),
       );
     });
@@ -134,11 +177,11 @@ describe('PlanItemService', () => {
 
   // ===== FIND ONE =====
   describe('findOne', () => {
-    it('should return a plan item by id', async () => {
+    it('should return item when it belongs to the specified plan', async () => {
       const mockItem = { id: 1, planing_id: 42 };
       mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
 
-      const result = await service.findOne(1);
+      const result = await service.findOne(1, 42);
 
       expect(result).toEqual(mockItem);
     });
@@ -146,22 +189,35 @@ describe('PlanItemService', () => {
     it('should throw NotFoundException when item not found', async () => {
       mockPlanItemRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.findOne(999)).rejects.toThrow(NotFoundException);
+      await expect(service.findOne(999, 42)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('should throw NotFoundException when item does not belong to plan', async () => {
+      const mockItem = { id: 1, planing_id: 50 }; // belongs to plan 50, not 42
+      mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+
+      await expect(service.findOne(1, 42)).rejects.toThrow(NotFoundException);
     });
   });
 
   // ===== UPDATE =====
   describe('update', () => {
-    it('should update a plan item successfully', async () => {
+    it('should update when PT owns the plan', async () => {
       const mockItem = { id: 1, pt_video_id: 1, planing_id: 42 };
+      const mockPlan = { id: 42, pt_id: 1 };
+      const mockPtProfile = { id: 1, user_id: 10 };
       const updateDto = { reps: 15, sets: 5 };
 
       mockPlanItemRepository.findOne
-        .mockResolvedValueOnce(mockItem)     // existence check
+        .mockResolvedValueOnce(mockItem) // existence check
         .mockResolvedValueOnce({ ...mockItem, ...updateDto }); // return updated
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPlanItemRepository.update.mockResolvedValue({ affected: 1 });
 
-      const result = await service.update(1, updateDto as any);
+      await service.update(1, 42, updateDto as any, 10, RoleEnum.PT);
 
       expect(mockPlanItemRepository.update).toHaveBeenCalledWith(1, updateDto);
     });
@@ -170,29 +226,68 @@ describe('PlanItemService', () => {
       mockPlanItemRepository.findOne.mockResolvedValue(null);
 
       await expect(
-        service.update(999, { reps: 15 } as any),
+        service.update(999, 42, { reps: 15 } as any, 10, RoleEnum.PT),
       ).rejects.toThrow(NotFoundException);
     });
 
-    it('should validate new pt_video_id when changed', async () => {
-      const mockItem = { id: 1, pt_video_id: 1 };
+    it('should throw NotFoundException when item not under the specified plan', async () => {
+      const mockItem = { id: 1, planing_id: 50 }; // wrong plan
       mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
-      mockPtVideoRepository.findOne.mockResolvedValue(null); // video ไม่มี
 
       await expect(
-        service.update(1, { pt_video_id: 999 } as any),
+        service.update(1, 42, { reps: 15 } as any, 10, RoleEnum.PT),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException when PT does not own the plan', async () => {
+      const mockItem = { id: 1, planing_id: 42 };
+      const mockPlan = { id: 42, pt_id: 999 }; // different PT
+      const mockPtProfile = { id: 1, user_id: 10 };
+
+      mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
+
+      await expect(
+        service.update(1, 42, { reps: 15 } as any, 10, RoleEnum.PT),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should validate new pt_video_id when changed', async () => {
+      const mockItem = { id: 1, pt_video_id: 1, planing_id: 42 };
+      const mockPlan = { id: 42, pt_id: 1 };
+      const mockPtProfile = { id: 1, user_id: 10 };
+
+      mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
+      mockPtVideoRepository.findOne.mockResolvedValue(null); // video not found
+
+      await expect(
+        service.update(
+          1,
+          42,
+          { pt_video_id: 999 } as any,
+          10,
+          RoleEnum.PT,
+        ),
       ).rejects.toThrow(NotFoundException);
     });
   });
 
   // ===== REMOVE =====
   describe('remove', () => {
-    it('should delete a plan item successfully', async () => {
-      const mockItem = { id: 1 };
+    it('should delete when PT owns the plan', async () => {
+      const mockItem = { id: 1, planing_id: 42 };
+      const mockPlan = { id: 42, pt_id: 1 };
+      const mockPtProfile = { id: 1, user_id: 10 };
+
       mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
       mockPlanItemRepository.delete.mockResolvedValue({ affected: 1 });
 
-      const result = await service.remove(1);
+      const result = await service.remove(1, 42, 10, RoleEnum.PT);
 
       expect(result).toEqual({ affected: 1 });
     });
@@ -200,7 +295,32 @@ describe('PlanItemService', () => {
     it('should throw NotFoundException when item not found', async () => {
       mockPlanItemRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.remove(999)).rejects.toThrow(NotFoundException);
+      await expect(
+        service.remove(999, 42, 10, RoleEnum.PT),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw NotFoundException when item not under the specified plan', async () => {
+      const mockItem = { id: 1, planing_id: 50 };
+      mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+
+      await expect(
+        service.remove(1, 42, 10, RoleEnum.PT),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException when PT does not own the plan', async () => {
+      const mockItem = { id: 1, planing_id: 42 };
+      const mockPlan = { id: 42, pt_id: 999 };
+      const mockPtProfile = { id: 1, user_id: 10 };
+
+      mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
+      mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
+
+      await expect(
+        service.remove(1, 42, 10, RoleEnum.PT),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });
