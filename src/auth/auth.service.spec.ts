@@ -12,7 +12,6 @@ import { RoleEnum } from 'src/users/enums/role.enum';
 
 describe('AuthService', () => {
   let service: AuthService;
-  let jwtService: JwtService;
 
   const mockUserRepository = {
     findOne: jest.fn(),
@@ -64,7 +63,6 @@ describe('AuthService', () => {
     }).compile();
 
     service = module.get<AuthService>(AuthService);
-    jwtService = module.get<JwtService>(JwtService);
   });
 
   afterEach(() => {
@@ -76,42 +74,55 @@ describe('AuthService', () => {
   });
 
   describe('register', () => {
+    const createRegisterDto = (role: RoleEnum) => ({
+      username: `${role.toLowerCase().replace(/\s+/g, '-')}-user`,
+      email: `${role.toLowerCase().replace(/\s+/g, '-') }@example.com`,
+      password: 'password123',
+      role,
+      full_name: `${role} User`,
+      phone_number: '1234567890',
+    });
+
     it('should register a new PT user successfully', async () => {
-      const registerDto = {
-        username: 'ptuser',
-        email: 'pt@example.com',
-        password: 'password123',
-        role: RoleEnum.PT,
-        full_name: 'PT User',
-        phone_number: '1234567890',
-      };
+      const registerDto = createRegisterDto(RoleEnum.PT);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockResolvedValue({ id: 1, ...registerDto });
+      mockUserRepository.save.mockImplementation(async (data) => ({
+        id: 1,
+        ...data,
+      }));
       mockPtRepository.save.mockResolvedValue({ id: 1, user_id: 1 });
-      mockJwtService.signAsync.mockResolvedValue('token');
 
       const result = await service.register(registerDto);
 
       expect(result).toBeDefined();
-      expect(mockUserRepository.save).toHaveBeenCalled();
+      expect(mockUserRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          username: registerDto.username,
+          email: registerDto.email,
+          user_role: RoleEnum.PT,
+          password_hash: expect.any(String),
+        }),
+      );
+      expect(result.password_hash).not.toBe(registerDto.password);
+      expect(
+        await bcrypt.compare(registerDto.password, result.password_hash),
+      ).toBe(true);
       expect(mockPtRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ user_id: 1 }),
       );
+      expect(mockPatientRepository.save).not.toHaveBeenCalled();
+      expect(mockStaffRepository.save).not.toHaveBeenCalled();
     });
 
     it('should register a new Patient user successfully', async () => {
-      const registerDto = {
-        username: 'patientuser',
-        email: 'patient@example.com',
-        password: 'password123',
-        role: RoleEnum.Patient,
-        full_name: 'Patient User',
-        phone_number: '1234567890',
-      };
+      const registerDto = createRegisterDto(RoleEnum.Patient);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockResolvedValue({ id: 2, ...registerDto });
+      mockUserRepository.save.mockImplementation(async (data) => ({
+        id: 2,
+        ...data,
+      }));
       mockPatientRepository.save.mockResolvedValue({ id: 1, user_id: 2 });
 
       const result = await service.register(registerDto);
@@ -120,17 +131,53 @@ describe('AuthService', () => {
       expect(mockPatientRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({ user_id: 2 }),
       );
+      expect(mockPtRepository.save).not.toHaveBeenCalled();
+      expect(mockStaffRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should register a new Admin user through the staff repository', async () => {
+      const registerDto = createRegisterDto(RoleEnum.Admin);
+
+      mockUserRepository.findOne.mockResolvedValue(null);
+      mockUserRepository.save.mockImplementation(async (data) => ({
+        id: 3,
+        ...data,
+      }));
+      mockStaffRepository.save.mockResolvedValue({ id: 1, user_id: 3 });
+
+      const result = await service.register(registerDto);
+
+      expect(result).toBeDefined();
+      expect(mockStaffRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ user_id: 3 }),
+      );
+      expect(mockPtRepository.save).not.toHaveBeenCalled();
+      expect(mockPatientRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should register a new Team PT user through the staff repository', async () => {
+      const registerDto = createRegisterDto(RoleEnum.TeamPT);
+
+      mockUserRepository.findOne.mockResolvedValue(null);
+      mockUserRepository.save.mockImplementation(async (data) => ({
+        id: 4,
+        ...data,
+      }));
+      mockStaffRepository.save.mockResolvedValue({ id: 2, user_id: 4 });
+
+      const result = await service.register(registerDto);
+
+      expect(result).toBeDefined();
+      expect(mockStaffRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ user_id: 4 }),
+      );
+      expect(mockPtRepository.save).not.toHaveBeenCalled();
+      expect(mockPatientRepository.save).not.toHaveBeenCalled();
     });
 
     it('should throw ConflictException when email already exists', async () => {
-      const registerDto = {
-        username: 'newuser',
-        email: 'existing@example.com',
-        password: 'password123',
-        role: RoleEnum.Patient,
-        full_name: 'New User',
-        phone_number: '1234567890',
-      };
+      const registerDto = createRegisterDto(RoleEnum.Patient);
+      registerDto.email = 'existing@example.com';
 
       mockUserRepository.findOne.mockResolvedValue({
         email: 'existing@example.com',
@@ -139,17 +186,12 @@ describe('AuthService', () => {
       await expect(service.register(registerDto)).rejects.toThrow(
         ConflictException,
       );
+      expect(mockUserRepository.save).not.toHaveBeenCalled();
     });
 
     it('should throw ConflictException when username already exists', async () => {
-      const registerDto = {
-        username: 'existinguser',
-        email: 'new@example.com',
-        password: 'password123',
-        role: RoleEnum.Patient,
-        full_name: 'Existing User',
-        phone_number: '1234567890',
-      };
+      const registerDto = createRegisterDto(RoleEnum.Patient);
+      registerDto.username = 'existinguser';
 
       mockUserRepository.findOne.mockResolvedValueOnce(null);
       mockUserRepository.findOne.mockResolvedValueOnce({
@@ -159,6 +201,7 @@ describe('AuthService', () => {
       await expect(service.register(registerDto)).rejects.toThrow(
         ConflictException,
       );
+      expect(mockUserRepository.save).not.toHaveBeenCalled();
     });
   });
 
@@ -182,6 +225,59 @@ describe('AuthService', () => {
         token_type: 'Bearer',
         role: 'Patient',
         user_id: 1,
+      });
+      expect(mockJwtService.signAsync).toHaveBeenCalledWith({
+        sub: 1,
+        username: 'testuser',
+        role: RoleEnum.Patient,
+      });
+    });
+
+    it('should include patient_id when the logged-in user has a patient profile', async () => {
+      const loginDto = { username: 'patientuser', password: 'password123' };
+      const mockUser = {
+        id: 5,
+        username: 'patientuser',
+        password_hash: await bcrypt.hash('password123', 10),
+        user_role: RoleEnum.Patient,
+        patient: { id: 99 },
+      };
+
+      mockUserRepository.findOne.mockResolvedValue(mockUser);
+      mockJwtService.signAsync.mockResolvedValue('patient-jwt-token');
+
+      const result = await service.login(loginDto);
+
+      expect(result).toEqual({
+        access_token: 'patient-jwt-token',
+        token_type: 'Bearer',
+        role: RoleEnum.Patient,
+        user_id: 5,
+        patient_id: 99,
+      });
+    });
+
+    it('should include pt_id when the logged-in user has a PT profile', async () => {
+      const loginDto = { username: 'ptuser', password: 'password123' };
+      const mockUser = {
+        id: 6,
+        username: 'ptuser',
+        password_hash: await bcrypt.hash('password123', 10),
+        user_role: RoleEnum.PT,
+        pt: { id: 77 },
+      };
+
+      mockUserRepository.findOne.mockResolvedValue(mockUser);
+      mockJwtService.signAsync.mockResolvedValue('pt-jwt-token');
+
+      const result = await service.login(loginDto);
+
+      expect(result).toEqual({
+        access_token: 'pt-jwt-token',
+        token_type: 'Bearer',
+        role: RoleEnum.PT,
+        user_id: 6,
+        pt_id: 77,
       });
     });
 

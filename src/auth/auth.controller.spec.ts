@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { UnauthorizedException, ConflictException } from '@nestjs/common';
+import { RoleEnum } from 'src/users/enums/role.enum';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -41,7 +42,7 @@ describe('AuthController', () => {
         username: 'testuser',
         email: 'test@example.com',
         password: 'password123',
-        role: 'Patient',
+        role: RoleEnum.Patient,
         full_name: 'Test User',
         phone_number: '1234567890',
       };
@@ -63,7 +64,7 @@ describe('AuthController', () => {
         username: 'existinguser',
         email: 'existing@example.com',
         password: 'password123',
-        role: 'Patient',
+        role: RoleEnum.Patient,
         full_name: 'Existing User',
         phone_number: '1234567890',
       };
@@ -83,7 +84,7 @@ describe('AuthController', () => {
       const expectedResult = {
         access_token: 'jwt-token-here',
         token_type: 'Bearer',
-        role: 'Patient',
+        role: RoleEnum.Patient,
         user_id: 1,
       };
       mockAuthService.login.mockResolvedValue(expectedResult);
