@@ -1,15 +1,21 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { PatientVideoService } from './patient_video.service';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { PatientVideo } from './entities/patient_video.entity';
-import { patient } from 'src/patient/entities/patient.entity';
-import { planing } from 'src/planing/entities/planing.entity';
-import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
-import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
-import { pt } from 'src/pt/entities/pt.entity';
 import { HttpService } from '@nestjs/axios';
-import { NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { body_part_type } from 'src/enum/body_part_type.enum';
+import { patient } from 'src/patient/entities/patient.entity';
+import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
+import { planing } from 'src/planing/entities/planing.entity';
+import { pt } from 'src/pt/entities/pt.entity';
+import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
+import { RoleEnum } from 'src/users/enums/role.enum';
+import { PatientVideoService } from './patient_video.service';
+import { PatientVideo } from './entities/patient_video.entity';
 
 describe('PatientVideoService', () => {
   let service: PatientVideoService;
@@ -51,6 +57,10 @@ describe('PatientVideoService', () => {
     },
   };
 
+  const mockConfigService = {
+    get: jest.fn(),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -83,6 +93,10 @@ describe('PatientVideoService', () => {
           provide: HttpService,
           useValue: mockHttpService,
         },
+        {
+          provide: ConfigService,
+          useValue: mockConfigService,
+        },
       ],
     }).compile();
 
@@ -97,123 +111,285 @@ describe('PatientVideoService', () => {
     expect(service).toBeDefined();
   });
 
-  describe('create (upload video)', () => {
-    it('should successfully create a patient video record', async () => {
+  describe('create', () => {
+    it('creates a patient video for the owning patient', async () => {
+      const queueSpy = jest
+        .spyOn(service as any, 'queueBackgroundAnalysis')
+        .mockImplementation(() => undefined);
       const createDto = { body_part: body_part_type.Knee, pain_score: 5 };
       const userId = 1;
       const videoPath = '/path/to/video.mp4';
-
-      const mockPatient = { id: 1, user_id: userId };
+      const mockPatient = { id: 11, user_id: userId };
       const mockCreatedVideo = {
         id: 1,
         ...createDto,
-        patient_id: 1,
+        patient_id: 11,
         video_url: videoPath,
       };
 
       mockPatientRepository.findOne.mockResolvedValue(mockPatient);
       mockPatientVideoRepository.create.mockReturnValue(mockCreatedVideo);
       mockPatientVideoRepository.save.mockResolvedValue(mockCreatedVideo);
-      mockPatientVideoRepository.findOne.mockResolvedValue(mockCreatedVideo);
+      mockPatientVideoRepository.findOneBy.mockResolvedValue(mockCreatedVideo);
 
-      const result = await service.create(createDto, userId, videoPath);
+      const result = await service.create(
+        createDto,
+        userId,
+        videoPath,
+        RoleEnum.Patient,
+      );
 
       expect(result).toEqual(mockCreatedVideo);
-      expect(mockPatientRepository.findOne).toHaveBeenCalledWith({
-        where: { user_id: userId },
-      });
       expect(mockPatientVideoRepository.save).toHaveBeenCalledWith(
         mockCreatedVideo,
       );
+      expect(queueSpy).toHaveBeenCalledWith(1, createDto, videoPath, null);
     });
 
-    it('should throw NotFoundException when patient profile not found', async () => {
-      const createDto = { body_part: body_part_type.Knee };
-      const userId = 999;
-      const videoPath = '/path/to/video.mp4';
-
-      mockPatientRepository.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.create(createDto, userId, videoPath),
-      ).rejects.toThrow(NotFoundException);
-      await expect(
-        service.create(createDto, userId, videoPath),
-      ).rejects.toThrow('patient profile not found for this user');
-    });
-
-    it('should handle missing body_part gracefully', async () => {
-      const createDto = { body_part: null };
-      const userId = 1;
-      const videoPath = '/path/to/video.mp4';
-
-      const mockPatient = { id: 1, user_id: userId };
+    it('assigns PT and plan item context from planning', async () => {
+      const queueSpy = jest
+        .spyOn(service as any, 'queueBackgroundAnalysis')
+        .mockImplementation(() => undefined);
+      const createDto = {
+        body_part: body_part_type.Knee,
+        planing_id: 5,
+      };
+      const mockPatient = { id: 11, user_id: 1 };
+      const mockPlan = { id: 5, patient_id: 11, pt_id: 44 };
+      const mockPlanItem = {
+        id: 8,
+        planing_id: 5,
+        body_part: body_part_type.Knee,
+        pt_video_id: 9,
+      };
+      const mockPtVideo = { id: 9, target_angle: 120 };
       const mockCreatedVideo = {
         id: 1,
-        body_part: null,
-        patient_id: 1,
-        video_url: videoPath,
+        patient_id: 11,
+        pt_id: 44,
+        planing_id: 5,
+        plan_item_id: 8,
+        video_url: '/video.mp4',
+        body_part: body_part_type.Knee,
       };
 
       mockPatientRepository.findOne.mockResolvedValue(mockPatient);
+      mockPlanningRepository.findOne.mockResolvedValue(mockPlan);
+      mockPlanItemRepository.findOne.mockResolvedValue(mockPlanItem);
+      mockPtVideoRepository.findOne.mockResolvedValue(mockPtVideo);
       mockPatientVideoRepository.create.mockReturnValue(mockCreatedVideo);
       mockPatientVideoRepository.save.mockResolvedValue(mockCreatedVideo);
-      mockPatientVideoRepository.findOne.mockResolvedValue(mockCreatedVideo);
+      mockPatientVideoRepository.findOneBy.mockResolvedValue(mockCreatedVideo);
 
-      const result = await service.create(createDto as any, userId, videoPath);
+      const result = await service.create(
+        createDto,
+        1,
+        '/video.mp4',
+        RoleEnum.Patient,
+      );
 
-      // Service allows null body_part - validation happens at controller/DTO level
       expect(result).toEqual(mockCreatedVideo);
+      expect(mockPatientVideoRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patient_id: 11,
+          pt_id: 44,
+          planing_id: 5,
+          plan_item_id: 8,
+        }),
+      );
+      expect(queueSpy).toHaveBeenCalledWith(
+        1,
+        createDto,
+        '/video.mp4',
+        120,
+      );
+    });
+
+    it('throws when a non-patient tries to upload', async () => {
+      await expect(
+        service.create(
+          { body_part: body_part_type.Knee },
+          1,
+          '/video.mp4',
+          RoleEnum.PT,
+        ),
+      ).rejects.toThrow(
+        new ForbiddenException('Only patients can upload patient videos'),
+      );
+    });
+
+    it('throws when patient profile is missing', async () => {
+      mockPatientRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          { body_part: body_part_type.Knee },
+          999,
+          '/video.mp4',
+          RoleEnum.Patient,
+        ),
+      ).rejects.toThrow(
+        new NotFoundException('Patient profile not found for this user'),
+      );
+    });
+
+    it('throws when planning does not exist', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 11, user_id: 1 });
+      mockPlanningRepository.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.create(
+          { body_part: body_part_type.Knee, planing_id: 5 },
+          1,
+          '/video.mp4',
+          RoleEnum.Patient,
+        ),
+      ).rejects.toThrow(new NotFoundException('Planing not found'));
+    });
+
+    it('throws when planning belongs to another patient', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 11, user_id: 1 });
+      mockPlanningRepository.findOne.mockResolvedValue({
+        id: 5,
+        patient_id: 99,
+        pt_id: 44,
+      });
+
+      await expect(
+        service.create(
+          { body_part: body_part_type.Knee, planing_id: 5 },
+          1,
+          '/video.mp4',
+          RoleEnum.Patient,
+        ),
+      ).rejects.toThrow(
+        new ForbiddenException('Planing does not belong to this patient'),
+      );
+    });
+
+    it('throws when plan item body part does not match upload body part', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 11, user_id: 1 });
+      mockPlanItemRepository.findOne.mockResolvedValue({
+        id: 8,
+        planing_id: 5,
+        body_part: body_part_type.Elbow,
+      });
+      mockPlanningRepository.findOne.mockResolvedValue({
+        id: 5,
+        patient_id: 11,
+        pt_id: 44,
+      });
+
+      await expect(
+        service.create(
+          {
+            body_part: body_part_type.Knee,
+            plan_item_id: 8,
+          },
+          1,
+          '/video.mp4',
+          RoleEnum.Patient,
+        ),
+      ).rejects.toThrow(
+        new BadRequestException(
+          'body_part does not match the specified plan item',
+        ),
+      );
     });
   });
 
   describe('findAll', () => {
-    it('should return all patient videos', async () => {
-      const mockVideos = [
-        { id: 1, body_part: body_part_type.Knee },
-        { id: 2, body_part: body_part_type.Elbow },
-      ];
+    it('scopes patient queries to the owning patient id', async () => {
+      const patientProfile = { id: 7, user_id: 1 };
+      const mockVideos = [{ id: 1, patient_id: 7 }];
 
+      mockPatientRepository.findOne.mockResolvedValue(patientProfile);
       mockPatientVideoRepository.find.mockResolvedValue(mockVideos);
 
-      const result = await service.findAll();
+      const result = await service.findAll({}, 1, RoleEnum.Patient);
 
       expect(result).toEqual(mockVideos);
-      expect(mockPatientVideoRepository.find).toHaveBeenCalled();
+      expect(mockPatientVideoRepository.find).toHaveBeenCalledWith({
+        where: { patient_id: 7 },
+        order: { upload_date: 'DESC' },
+      });
+    });
+
+    it('rejects patient queries for another patient id', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
+
+      await expect(
+        service.findAll({ patient_id: 8 }, 1, RoleEnum.Patient),
+      ).rejects.toThrow(
+        new ForbiddenException('Patients can only access their own videos'),
+      );
+    });
+
+    it('scopes PT queries to assigned videos', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.find.mockResolvedValue([{ id: 1, pt_id: 9 }]);
+
+      await service.findAll({}, 2, RoleEnum.PT);
+
+      expect(mockPatientVideoRepository.find).toHaveBeenCalledWith({
+        where: { pt_id: 9 },
+        order: { upload_date: 'DESC' },
+      });
+    });
+
+    it('allows admin filters to pass through', async () => {
+      mockPatientVideoRepository.find.mockResolvedValue([{ id: 1 }]);
+
+      await service.findAll({ patient_id: 7, pt_id: 9 }, 10, RoleEnum.Admin);
+
+      expect(mockPatientVideoRepository.find).toHaveBeenCalledWith({
+        where: { patient_id: 7, pt_id: 9 },
+        order: { upload_date: 'DESC' },
+      });
     });
   });
 
   describe('findOne', () => {
-    it('should return a single patient video by id', async () => {
-      const mockVideo = { id: 1, body_part: body_part_type.Knee };
-
-      mockPatientVideoRepository.findOneBy.mockResolvedValue(mockVideo);
-
-      const result = await service.findOne(1);
-
-      expect(result).toEqual(mockVideo);
-      expect(mockPatientVideoRepository.findOneBy).toHaveBeenCalledWith({
+    it('returns a normalized video for the owning patient', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
         id: 1,
+        patient_id: 7,
+        criteria_scores: '{"qom_score":88}',
+      });
+
+      const result = await service.findOne(1, 1, RoleEnum.Patient);
+
+      expect(result).toEqual({
+        id: 1,
+        patient_id: 7,
+        criteria_scores: { qom_score: 88 },
       });
     });
 
-    it('should return null when video not found', async () => {
-      mockPatientVideoRepository.findOneBy.mockResolvedValue(null);
+    it('throws when PT reads an unassigned video', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
+        id: 1,
+        patient_id: 7,
+        pt_id: 11,
+      });
 
-      const result = await service.findOne(999);
-
-      expect(result).toBeNull();
+      await expect(service.findOne(1, 2, RoleEnum.PT)).rejects.toThrow(
+        new ForbiddenException('PT can only access assigned patient videos'),
+      );
     });
   });
 
   describe('progressVideo', () => {
-    it('should return progress data by plan_item_id', async () => {
-      const planItemId = 123;
-      const mockProgress = [
-        { analyze_date: '2024-01-01', progress: 75 },
-        { analyze_date: '2024-01-02', progress: 80 },
-      ];
+    it('checks access before running the progress query', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
+      mockPlanItemRepository.findOne.mockResolvedValue({
+        id: 123,
+        planing: { id: 5, patient_id: 7, pt_id: 9 },
+      });
 
+      const mockProgress = [{ analyze_date: '2024-01-01', progress: 75 }];
       const mockQueryBuilder = {
         select: jest.fn().mockReturnThis(),
         addSelect: jest.fn().mockReturnThis(),
@@ -227,134 +403,138 @@ describe('PatientVideoService', () => {
         mockQueryBuilder,
       );
 
-      const result = await service.progressVideo(planItemId);
+      const result = await service.progressVideo(123, 1, RoleEnum.Patient);
 
       expect(result).toEqual(mockProgress);
-      expect(
-        mockPatientVideoRepository.createQueryBuilder,
-      ).toHaveBeenCalledWith('patient_video');
+      expect(mockPlanItemRepository.findOne).toHaveBeenCalledWith({
+        where: { id: 123 },
+        relations: ['planing'],
+      });
     });
   });
 
   describe('update', () => {
-    it('should update a patient video', async () => {
-      const updateDto = { pain_score: 7 };
-      const mockResult = { affected: 1 };
+    it('allows the owning patient to update the video', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
+        id: 1,
+        patient_id: 7,
+      });
+      mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
 
-      mockPatientVideoRepository.update.mockResolvedValue(mockResult);
-
-      const result = await service.update(1, updateDto);
-
-      expect(result).toEqual(mockResult);
-      expect(mockPatientVideoRepository.update).toHaveBeenCalledWith(
+      const result = await service.update(
         1,
-        updateDto,
+        { pain_score: 7 },
+        1,
+        RoleEnum.Patient,
+      );
+
+      expect(result).toEqual({ affected: 1 });
+    });
+
+    it('rejects PT updates', async () => {
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
+        id: 1,
+        patient_id: 7,
+        pt_id: 9,
+      });
+
+      await expect(
+        service.update(1, { pain_score: 7 }, 2, RoleEnum.PT),
+      ).rejects.toThrow(
+        new ForbiddenException(
+          'Only the owning patient or admin can modify this video',
+        ),
       );
     });
   });
 
   describe('ptReview', () => {
-    it('should successfully update PT review', async () => {
-      const videoId = 1;
-      const userId = 1;
-      const ptScore = 8;
-      const ptReview = 'Good progress';
-
-      const mockPtProfile = { id: 1, user_id: userId };
-      const mockVideo = { id: videoId, pt_id: 1 }; // Same PT
-      const mockUpdatedVideo = {
-        id: videoId,
-        pt_score: ptScore,
-        pt_review: ptReview,
-      };
-
-      // Setup mock chain properly
-      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
-      mockPatientVideoRepository.findOne
-        .mockResolvedValueOnce(mockVideo) // First call in ptReview
-        .mockResolvedValueOnce(mockUpdatedVideo); // Second call (return updated)
+    it('updates PT review for the assigned PT', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({ id: 1, pt_id: 9 })
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          pt_score: 8,
+          pt_review: 'Good progress',
+        });
       mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
 
-      const result = await service.ptReview(videoId, userId, ptScore, ptReview);
+      const result = await service.ptReview(1, 2, 8, 'Good progress');
 
-      expect(result).toEqual(mockUpdatedVideo);
-      expect(mockPtRepository.findOne).toHaveBeenCalledWith({
-        where: { user_id: userId },
+      expect(result).toEqual({
+        id: 1,
+        pt_id: 9,
+        pt_score: 8,
+        pt_review: 'Good progress',
       });
-      expect(mockPatientVideoRepository.update).toHaveBeenCalledWith(videoId, {
-        pt_score: ptScore,
-        pt_review: ptReview,
+      expect(mockPatientVideoRepository.update).toHaveBeenCalledWith(1, {
+        pt_score: 8,
+        pt_review: 'Good progress',
         reviewed_at: expect.any(Date),
       });
     });
 
-    it('should throw NotFoundException when PT profile not found', async () => {
-      const videoId = 1;
-      const userId = 999;
+    it('rejects PT review for another PT assignment', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
+        id: 1,
+        pt_id: 12,
+      });
 
-      mockPtRepository.findOne.mockResolvedValue(null);
-
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow(NotFoundException);
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow('PT profile not found');
+      await expect(service.ptReview(1, 2, 8, 'Good')).rejects.toThrow(
+        new ForbiddenException('Not your patient'),
+      );
     });
+  });
 
-    it('should throw NotFoundException when video not found', async () => {
-      const videoId = 999;
-      const userId = 1;
+  describe('reanalyze', () => {
+    it('allows admin reanalysis', async () => {
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({
+          id: 1,
+          patient_id: 7,
+          pt_id: 9,
+          body_part: body_part_type.Knee,
+        })
+        .mockResolvedValueOnce({
+          id: 1,
+          patient_id: 7,
+          pt_id: 9,
+          body_part: body_part_type.Knee,
+          ai_score: 90,
+        });
+      mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
 
-      const mockPtProfile = { id: 1, user_id: userId };
-      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
-      mockPatientVideoRepository.findOne.mockResolvedValue(null);
+      const result = await service.reanalyze(1, 10, RoleEnum.Admin);
 
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow(NotFoundException);
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow('Video not found');
-    });
-
-    it('should throw ForbiddenException when PT is not assigned to this patient', async () => {
-      const videoId = 1;
-      const userId = 1;
-
-      const mockPtProfile = { id: 1, user_id: userId };
-      const mockVideo = { id: videoId, pt_id: 999 }; // Different PT
-
-      mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
-      mockPatientVideoRepository.findOne.mockResolvedValue(mockVideo);
-
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow(ForbiddenException);
-      await expect(
-        service.ptReview(videoId, userId, 8, 'Good'),
-      ).rejects.toThrow('Not your patient');
+      expect(result.id).toBe(1);
+      expect(mockPatientVideoRepository.update).toHaveBeenCalled();
     });
   });
 
   describe('remove', () => {
-    it('should delete a patient video', async () => {
-      const mockVideo = { id: 1 };
-      mockPatientVideoRepository.findOneBy.mockResolvedValue(mockVideo);
+    it('allows the owning patient to delete the video', async () => {
+      mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
+      mockPatientVideoRepository.findOneBy.mockResolvedValue({
+        id: 1,
+        patient_id: 7,
+      });
       mockPatientVideoRepository.delete.mockResolvedValue({ affected: 1 });
 
-      const result = await service.remove(1);
+      const result = await service.remove(1, 1, RoleEnum.Patient);
 
       expect(result).toEqual({ affected: 1 });
       expect(mockPatientVideoRepository.delete).toHaveBeenCalledWith(1);
     });
 
-    it('should throw NotFoundException when video not found', async () => {
+    it('throws when video is missing', async () => {
       mockPatientVideoRepository.findOneBy.mockResolvedValue(null);
 
-      await expect(service.remove(999)).rejects.toThrow(NotFoundException);
-      await expect(service.remove(999)).rejects.toThrow(
-        'patient video not found for this id',
+      await expect(service.remove(999, 1, RoleEnum.Patient)).rejects.toThrow(
+        new NotFoundException('Video not found'),
       );
     });
   });

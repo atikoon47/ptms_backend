@@ -1,50 +1,46 @@
 import {
-  Controller,
-  Get,
-  Post,
+  BadRequestException,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  Request,
+  UploadedFile,
   UseGuards,
   UseInterceptors,
-  UploadedFile,
-  Request,
-  Query,
 } from '@nestjs/common';
-import { PatientVideoService } from './patient_video.service';
-import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
-import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiConsumes,
-  ApiBody,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { diskStorage } from 'multer';
 import { extname, join } from 'path';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
+import { Roles, RolesGuard } from 'src/auth/guards/roles.guard';
+import { RoleEnum } from 'src/users/enums/role.enum';
 import { v4 as uuidv4 } from 'uuid';
-import { ConfigService } from '@nestjs/config';
+import { CreatePatientVideoDto } from './dto/create-patient_video.dto';
+import { FindPatientVideoQueryDto } from './dto/find-patient_video-query.dto';
+import { PatientVideoReviewDto } from './dto/patient_video-review.dto';
+import { UpdatePatientVideoDto } from './dto/update-patient_video.dto';
+import { PatientVideoService } from './patient_video.service';
 
 @Controller('patient-video')
+@UseGuards(JwtAuthGuard)
+@ApiBearerAuth()
 export class PatientVideoController {
-  constructor(
-    private readonly patientVideoService: PatientVideoService,
-    private readonly configService: ConfigService,
-  ) {}
+  constructor(private readonly patientVideoService: PatientVideoService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'อัปโหลดวิดีโอคนไข้' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
       properties: {
-        file: { type: 'string', format: 'binary', description: 'ไฟล์วิดีโอ' },
+        file: { type: 'string', format: 'binary', description: 'Video file' },
         body_part: {
           type: 'string',
           enum: [
@@ -58,10 +54,11 @@ export class PatientVideoController {
             'Ankle',
           ],
         },
-        planing_id: { type: 'number', description: 'ID แผน (optional)' },
+        planing_id: { type: 'number', description: 'Planning id (optional)' },
+        plan_item_id: { type: 'number', description: 'Plan item id (optional)' },
         pain_score: {
           type: 'number',
-          description: 'คะแนนความเจ็บ 0-10 (optional)',
+          description: 'Pain score 0-10 (optional)',
         },
       },
       required: ['file', 'body_part'],
@@ -71,7 +68,6 @@ export class PatientVideoController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: (req, file, callback) => {
-          // ใช้ absolute path แทน relative path
           const uploadPath = join(
             process.cwd(),
             'patient_uploads',
@@ -91,8 +87,11 @@ export class PatientVideoController {
     @Body() createPatientVideoDto: CreatePatientVideoDto,
     @Request() req,
   ) {
-    const user_id = req.user.userId;
-    // ใช้ absolute path สำหรับ file system
+    if (!file) {
+      throw new BadRequestException('file is required');
+    }
+
+    const userId = req.user.userId;
     const filePath = join(
       process.cwd(),
       'patient_uploads',
@@ -102,61 +101,73 @@ export class PatientVideoController {
 
     return this.patientVideoService.create(
       createPatientVideoDto,
-      user_id,
+      userId,
       filePath,
+      req.user.role,
     );
   }
 
   @Get()
-  findAll(
-    @Query('patient_id') patientId?: string,
-    @Query('pt_id') ptId?: string,
-  ) {
-    return this.patientVideoService.findAll(
-      patientId ? +patientId : undefined,
-      ptId ? +ptId : undefined,
-    );
+  findAll(@Query() query: FindPatientVideoQueryDto, @Request() req) {
+    return this.patientVideoService.findAll(query, req.user.userId, req.user.role);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.patientVideoService.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number, @Request() req) {
+    return this.patientVideoService.findOne(id, req.user.userId, req.user.role);
   }
 
   @Get(':plan_item_id/progress')
-  progress(@Param('plan_item_id') plan_item_id: string) {
-    return this.patientVideoService.progressVideo(+plan_item_id);
+  progress(
+    @Param('plan_item_id', ParseIntPipe) planItemId: number,
+    @Request() req,
+  ) {
+    return this.patientVideoService.progressVideo(
+      planItemId,
+      req.user.userId,
+      req.user.role,
+    );
   }
+
   @Patch(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updatePatientVideoDto: UpdatePatientVideoDto,
+    @Request() req,
   ) {
-    return this.patientVideoService.update(+id, updatePatientVideoDto);
+    return this.patientVideoService.update(
+      id,
+      updatePatientVideoDto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Patch(':id/review')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  ptReview(@Param('id') id: number, @Request() req, @Body() body) {
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleEnum.PT, RoleEnum.Admin)
+  ptReview(
+    @Param('id', ParseIntPipe) id: number,
+    @Request() req,
+    @Body() body: PatientVideoReviewDto,
+  ) {
     return this.patientVideoService.ptReview(
       id,
       req.user.userId,
       body.pt_score,
-      body.pt_review,
+      body.pt_review ?? '',
     );
   }
 
   @Post(':id/reanalyze')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Re-analyze video with AI (for testing)' })
-  async reanalyze(@Param('id') id: number) {
-    return this.patientVideoService.reanalyze(id);
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleEnum.PT, RoleEnum.Admin)
+  reanalyze(@Param('id', ParseIntPipe) id: number, @Request() req) {
+    return this.patientVideoService.reanalyze(id, req.user.userId, req.user.role);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.patientVideoService.remove(+id);
+  remove(@Param('id', ParseIntPipe) id: number, @Request() req) {
+    return this.patientVideoService.remove(id, req.user.userId, req.user.role);
   }
 }

@@ -81,7 +81,7 @@ export class PtVideoService {
   async update(id: number, updatePtVideoDto: UpdatePtVideoDto) {
     const ptvideo = await this.PtVideoRepository.findOneBy({ id });
     if (!ptvideo) {
-      throw new NotFoundException('PT videonot found');
+      throw new NotFoundException('PT video not found');
     }
     return await this.PtVideoRepository.update(id, updatePtVideoDto);
   }
@@ -89,7 +89,7 @@ export class PtVideoService {
   async remove(id: number) {
     const ptvideo = await this.PtVideoRepository.findOneBy({ id });
     if (!ptvideo) {
-      throw new NotFoundException('PT videonot found');
+      throw new NotFoundException('PT video not found');
     }
     return await this.PtVideoRepository.delete({ id });
   }

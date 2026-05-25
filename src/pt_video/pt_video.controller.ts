@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -75,6 +76,9 @@ export class PtVideoController {
     @Body() dto: CreatePtVideoDto,
     @Request() req,
   ) {
+    if (!file) {
+      throw new BadRequestException('file is required');
+    }
     const user_id = req.user.userId;
     // Convert to URL path for static serving
     const urlPath = `/uploads/pt_video/${file.filename}`;
