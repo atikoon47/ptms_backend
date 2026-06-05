@@ -9,6 +9,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { RoleEnum } from 'src/users/enums/role.enum';
+import { DataSource } from 'typeorm';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -19,16 +20,12 @@ describe('AuthService', () => {
     find: jest.fn(),
   };
 
-  const mockPtRepository = {
+  const mockTransactionManager = {
     save: jest.fn(),
   };
 
-  const mockPatientRepository = {
-    save: jest.fn(),
-  };
-
-  const mockStaffRepository = {
-    save: jest.fn(),
+  const mockDataSource = {
+    transaction: jest.fn(),
   };
 
   const mockJwtService = {
@@ -44,20 +41,12 @@ describe('AuthService', () => {
           useValue: mockUserRepository,
         },
         {
-          provide: getRepositoryToken(pt),
-          useValue: mockPtRepository,
-        },
-        {
-          provide: getRepositoryToken(patient),
-          useValue: mockPatientRepository,
-        },
-        {
-          provide: getRepositoryToken(staff),
-          useValue: mockStaffRepository,
-        },
-        {
           provide: JwtService,
           useValue: mockJwtService,
+        },
+        {
+          provide: DataSource,
+          useValue: mockDataSource,
         },
       ],
     }).compile();
@@ -87,16 +76,26 @@ describe('AuthService', () => {
       const registerDto = createRegisterDto(RoleEnum.PT);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockImplementation(async (data) => ({
+      mockDataSource.transaction.mockImplementation(async (callback) =>
+        callback(mockTransactionManager),
+      );
+      mockTransactionManager.save.mockResolvedValueOnce({
         id: 1,
-        ...data,
-      }));
-      mockPtRepository.save.mockResolvedValue({ id: 1, user_id: 1 });
+        username: registerDto.username,
+        email: registerDto.email,
+        password_hash: await bcrypt.hash(registerDto.password, 10),
+        user_role: RoleEnum.PT,
+      });
+      mockTransactionManager.save.mockResolvedValueOnce({
+        id: 1,
+        user_id: 1,
+      });
 
       const result = await service.register(registerDto);
 
       expect(result).toBeDefined();
-      expect(mockUserRepository.save).toHaveBeenCalledWith(
+      expect(mockTransactionManager.save).toHaveBeenCalledWith(
+        user,
         expect.objectContaining({
           username: registerDto.username,
           email: registerDto.email,
@@ -108,71 +107,86 @@ describe('AuthService', () => {
       expect(
         await bcrypt.compare(registerDto.password, result.password_hash),
       ).toBe(true);
-      expect(mockPtRepository.save).toHaveBeenCalledWith(
+      expect(mockTransactionManager.save).toHaveBeenCalledWith(
+        pt,
         expect.objectContaining({ user_id: 1 }),
       );
-      expect(mockPatientRepository.save).not.toHaveBeenCalled();
-      expect(mockStaffRepository.save).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
     });
 
     it('should register a new Patient user successfully', async () => {
       const registerDto = createRegisterDto(RoleEnum.Patient);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockImplementation(async (data) => ({
+      mockDataSource.transaction.mockImplementation(async (callback) =>
+        callback(mockTransactionManager),
+      );
+      mockTransactionManager.save.mockResolvedValueOnce({
         id: 2,
-        ...data,
-      }));
-      mockPatientRepository.save.mockResolvedValue({ id: 1, user_id: 2 });
+        ...registerDto,
+      });
+      mockTransactionManager.save.mockResolvedValueOnce({
+        id: 1,
+        user_id: 2,
+      });
 
       const result = await service.register(registerDto);
 
       expect(result).toBeDefined();
-      expect(mockPatientRepository.save).toHaveBeenCalledWith(
+      expect(mockTransactionManager.save).toHaveBeenCalledWith(
+        patient,
         expect.objectContaining({ user_id: 2 }),
       );
-      expect(mockPtRepository.save).not.toHaveBeenCalled();
-      expect(mockStaffRepository.save).not.toHaveBeenCalled();
     });
 
     it('should register a new Admin user through the staff repository', async () => {
       const registerDto = createRegisterDto(RoleEnum.Admin);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockImplementation(async (data) => ({
+      mockDataSource.transaction.mockImplementation(async (callback) =>
+        callback(mockTransactionManager),
+      );
+      mockTransactionManager.save.mockResolvedValueOnce({
         id: 3,
-        ...data,
-      }));
-      mockStaffRepository.save.mockResolvedValue({ id: 1, user_id: 3 });
+        ...registerDto,
+      });
+      mockTransactionManager.save.mockResolvedValueOnce({
+        id: 1,
+        user_id: 3,
+      });
 
       const result = await service.register(registerDto);
 
       expect(result).toBeDefined();
-      expect(mockStaffRepository.save).toHaveBeenCalledWith(
+      expect(mockTransactionManager.save).toHaveBeenCalledWith(
+        staff,
         expect.objectContaining({ user_id: 3 }),
       );
-      expect(mockPtRepository.save).not.toHaveBeenCalled();
-      expect(mockPatientRepository.save).not.toHaveBeenCalled();
     });
 
     it('should register a new Team PT user through the staff repository', async () => {
       const registerDto = createRegisterDto(RoleEnum.TeamPT);
 
       mockUserRepository.findOne.mockResolvedValue(null);
-      mockUserRepository.save.mockImplementation(async (data) => ({
+      mockDataSource.transaction.mockImplementation(async (callback) =>
+        callback(mockTransactionManager),
+      );
+      mockTransactionManager.save.mockResolvedValueOnce({
         id: 4,
-        ...data,
-      }));
-      mockStaffRepository.save.mockResolvedValue({ id: 2, user_id: 4 });
+        ...registerDto,
+      });
+      mockTransactionManager.save.mockResolvedValueOnce({
+        id: 2,
+        user_id: 4,
+      });
 
       const result = await service.register(registerDto);
 
       expect(result).toBeDefined();
-      expect(mockStaffRepository.save).toHaveBeenCalledWith(
+      expect(mockTransactionManager.save).toHaveBeenCalledWith(
+        staff,
         expect.objectContaining({ user_id: 4 }),
       );
-      expect(mockPtRepository.save).not.toHaveBeenCalled();
-      expect(mockPatientRepository.save).not.toHaveBeenCalled();
     });
 
     it('should throw ConflictException when email already exists', async () => {
@@ -187,6 +201,7 @@ describe('AuthService', () => {
         ConflictException,
       );
       expect(mockUserRepository.save).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
 
     it('should throw ConflictException when username already exists', async () => {
@@ -202,6 +217,28 @@ describe('AuthService', () => {
         ConflictException,
       );
       expect(mockUserRepository.save).not.toHaveBeenCalled();
+      expect(mockDataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('should propagate profile save failures from the registration transaction', async () => {
+      const registerDto = createRegisterDto(RoleEnum.PT);
+
+      mockUserRepository.findOne.mockResolvedValue(null);
+      mockDataSource.transaction.mockImplementation(async (callback) =>
+        callback(mockTransactionManager),
+      );
+      mockTransactionManager.save.mockResolvedValueOnce({
+        id: 5,
+        ...registerDto,
+      });
+      mockTransactionManager.save.mockRejectedValueOnce(
+        new Error('profile save failed'),
+      );
+
+      await expect(service.register(registerDto)).rejects.toThrow(
+        'profile save failed',
+      );
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
     });
   });
 

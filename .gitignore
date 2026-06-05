@@ -37,6 +37,7 @@ lerna-debug.log*
 
 # dotenv environment variable files
 .env
+.env.test
 .env.development.local
 .env.test.local
 .env.production.local
@@ -80,5 +81,5 @@ env/
 # LOG detail 
 /PLANING_PLAN_ITEM_CHANGE_SUMMARY.md
 
-#Test plan
+#Test
 /TEST_PLAN.md

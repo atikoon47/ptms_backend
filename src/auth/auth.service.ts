@@ -4,7 +4,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { RegisterDto } from './dto/Register.dto';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { user } from 'src/users/entities/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
@@ -19,13 +19,8 @@ export class AuthService {
   constructor(
     @InjectRepository(user)
     private readonly authRepository: Repository<user>,
-    @InjectRepository(pt)
-    private readonly ptRepo: Repository<pt>,
-    @InjectRepository(patient)
-    private readonly patientRepo: Repository<patient>,
-    @InjectRepository(staff)
-    private readonly staffRepo: Repository<staff>,
     private readonly jwtService: JwtService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -39,37 +34,39 @@ export class AuthService {
       throw new ConflictException('User or Email already exists');
     }
     const hash = await bcrypt.hash(registerDto.password, 10);
-    const newUser = await this.authRepository.save({
-      username: registerDto.username,
-      email: registerDto.email,
-      password_hash: hash,
-      user_role: registerDto.role,
+    return this.dataSource.transaction(async (manager) => {
+      const newUser = await manager.save(user, {
+        username: registerDto.username,
+        email: registerDto.email,
+        password_hash: hash,
+        user_role: registerDto.role,
+      });
+      switch (registerDto.role) {
+        case 'PT':
+          await manager.save(pt, {
+            user_id: newUser.id,
+            full_name: registerDto.full_name,
+            phone_number: registerDto.phone_number,
+          });
+          break;
+        case 'Patient':
+          await manager.save(patient, {
+            user_id: newUser.id,
+            full_name: registerDto.full_name,
+            phone_number: registerDto.phone_number,
+          });
+          break;
+        case 'Admin':
+        case 'Team PT':
+          await manager.save(staff, {
+            user_id: newUser.id,
+            full_name: registerDto.full_name,
+            phone_number: registerDto.phone_number,
+          });
+          break;
+      }
+      return newUser;
     });
-    switch (registerDto.role) {
-      case 'PT':
-        await this.ptRepo.save({
-          user_id: newUser.id,
-          full_name: registerDto.full_name,
-          phone_number: registerDto.phone_number,
-        });
-        break;
-      case 'Patient':
-        await this.patientRepo.save({
-          user_id: newUser.id,
-          full_name: registerDto.full_name,
-          phone_number: registerDto.phone_number,
-        });
-        break;
-      case 'Admin':
-      case 'Team PT':
-        await this.staffRepo.save({
-          user_id: newUser.id,
-          full_name: registerDto.full_name,
-          phone_number: registerDto.phone_number,
-        });
-        break;
-    }
-    return newUser;
   }
 
   async login(signinDto: SigninDto) {
