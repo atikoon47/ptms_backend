@@ -56,7 +56,7 @@ export class PtVideoService {
         { headers: formData.getHeaders() },
       );
 
-      if (aiResult.data.rom) {
+      if (aiResult.data.rom !== undefined && aiResult.data.rom !== null) {
         await this.PtVideoRepository.update(ptVideo.id, {
           target_angle: aiResult.data.rom,
         });

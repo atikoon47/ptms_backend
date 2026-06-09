@@ -1,5 +1,11 @@
 import { HttpService } from '@nestjs/axios';
-import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import FormData from 'form-data';
@@ -16,23 +22,12 @@ import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
 import { planing } from 'src/planing/entities/planing.entity';
 import { pt } from 'src/pt/entities/pt.entity';
 import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
-
-interface CriteriaScores {
-  form_accuracy?: number;
-  smoothness?: number;
-  balance?: number;
-  consistency?: number;
-  qom_score?: number;
-  alignment?: number;
-  issues?: string[];
-}
+import { NotificationService } from 'src/notification/notification.service';
 
 interface AiAnalysisResult {
   ai_score?: number;
-  criteria_scores?: CriteriaScores;
   angle_landmark?: unknown;
   analyzed_at?: string;
-  compensation_events?: unknown;
   error?: string;
 }
 
@@ -62,6 +57,7 @@ export class PatientVideoService {
     private ptRepository: Repository<pt>,
     private httpService: HttpService,
     private configService: ConfigService,
+    private notificationService: NotificationService,
   ) {}
 
   async create(
@@ -101,7 +97,11 @@ export class PatientVideoService {
     return this.findVideoOrThrow(patientVideo.id);
   }
 
-  async findAll(query: FindPatientVideoQueryDto, userId: number, userRole: string) {
+  async findAll(
+    query: FindPatientVideoQueryDto,
+    userId: number,
+    userRole: string,
+  ) {
     const where = await this.buildFindAllWhere(query, userId, userRole);
     const videos = await this.patientVideoRepository.find({
       where,
@@ -130,7 +130,12 @@ export class PatientVideoService {
       .getRawMany();
   }
 
-  async update(id: number, updatePatientVideoDto: UpdatePatientVideoDto, userId: number, userRole: string) {
+  async update(
+    id: number,
+    updatePatientVideoDto: UpdatePatientVideoDto,
+    userId: number,
+    userRole: string,
+  ) {
     const video = await this.findVideoOrThrow(id);
     await this.assertCanModifyVideo(video, userId, userRole);
     return this.patientVideoRepository.update(id, updatePatientVideoDto);
@@ -149,25 +154,22 @@ export class PatientVideoService {
       total_frames_analyzed: Math.floor(Math.random() * 100) + 150,
     };
 
-    const mockCriteriaScores: CriteriaScores = {
-      form_accuracy: mockScore,
-      smoothness: Math.floor(Math.random() * 20) + 75,
-      balance: Math.floor(Math.random() * 15) + 80,
-      consistency: Math.floor(Math.random() * 10) + 85,
-    };
-
     await this.patientVideoRepository.update(id, {
       ai_score: mockScore,
       angle_landmark: mockAngleLandmark as never,
       analyzed_at: new Date(),
-      criteria_scores: mockCriteriaScores as never,
     });
 
     const updatedVideo = await this.findVideoOrThrow(id);
     return this.normalizeVideo(updatedVideo);
   }
 
-  async ptReview(id: number, userId: number, ptScore: number, ptReview: string) {
+  async ptReview(
+    id: number,
+    userId: number,
+    ptScore: number,
+    ptReview: string,
+  ) {
     const ptProfile = await this.getPtProfileByUserId(userId);
     const video = await this.findVideoOrThrow(id);
 
@@ -182,7 +184,42 @@ export class PatientVideoService {
     });
 
     const updatedVideo = await this.findVideoOrThrow(id);
+
+    // Trigger notification asynchronously — must not block the HTTP response
+    this.sendReviewNotification(
+      updatedVideo,
+      ptScore,
+      ptReview,
+      ptProfile.full_name,
+    );
+
     return this.normalizeVideo(updatedVideo);
+  }
+
+  private sendReviewNotification(
+    video: PatientVideo,
+    ptScore: number,
+    ptReviewText: string,
+    ptName?: string,
+  ): void {
+    setImmediate(async () => {
+      try {
+        await this.notificationService.notifyPatientReview(video.patient_id, {
+          patientName: '',
+          planName: '',
+          bodyPart: video.body_part,
+          aiScore: video.ai_score ?? null,
+          qomScore: null,
+          ptScore,
+          ptReview: ptReviewText,
+          ptName,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Review notification failed for video #${video.id}: ${error}`,
+        );
+      }
+    });
   }
 
   async remove(id: number, userId: number, userRole: string) {
@@ -209,7 +246,9 @@ export class PatientVideoService {
         query.patient_id !== undefined &&
         query.patient_id !== patientProfile.id
       ) {
-        throw new ForbiddenException('Patients can only access their own videos');
+        throw new ForbiddenException(
+          'Patients can only access their own videos',
+        );
       }
 
       return { patient_id: patientProfile.id };
@@ -218,7 +257,9 @@ export class PatientVideoService {
     if (userRole === RoleEnum.PT) {
       const ptProfile = await this.getPtProfileByUserId(userId);
       if (query.pt_id !== undefined && query.pt_id !== ptProfile.id) {
-        throw new ForbiddenException('PT can only access their assigned videos');
+        throw new ForbiddenException(
+          'PT can only access their assigned videos',
+        );
       }
 
       const where: FindOptionsWhere<PatientVideo> = {
@@ -230,10 +271,14 @@ export class PatientVideoService {
       return where;
     }
 
-    throw new ForbiddenException('Role is not allowed to access patient videos');
+    throw new ForbiddenException(
+      'Role is not allowed to access patient videos',
+    );
   }
 
-  private buildWhereFromQuery(query: FindPatientVideoQueryDto): FindOptionsWhere<PatientVideo> {
+  private buildWhereFromQuery(
+    query: FindPatientVideoQueryDto,
+  ): FindOptionsWhere<PatientVideo> {
     const where: FindOptionsWhere<PatientVideo> = {};
     if (query.patient_id !== undefined) {
       where.patient_id = query.patient_id;
@@ -275,10 +320,7 @@ export class PatientVideoService {
         throw new NotFoundException('Plan item not found');
       }
 
-      if (
-        selectedPlan &&
-        selectedPlanItem.planing_id !== selectedPlan.id
-      ) {
+      if (selectedPlan && selectedPlanItem.planing_id !== selectedPlan.id) {
         throw new BadRequestException(
           'plan_item_id does not belong to the provided planing_id',
         );
@@ -301,7 +343,9 @@ export class PatientVideoService {
       }
 
       if (selectedPlan.patient_id !== patientId) {
-        throw new ForbiddenException('Plan item does not belong to this patient');
+        throw new ForbiddenException(
+          'Plan item does not belong to this patient',
+        );
       }
 
       if (selectedPlanItem.pt_video_id) {
@@ -316,7 +360,7 @@ export class PatientVideoService {
       selectedPlanItem = await this.planItemRepository.findOne({
         where: {
           planing_id: selectedPlan.id,
-          body_part: createPatientVideoDto.body_part as body_part_type,
+          body_part: createPatientVideoDto.body_part,
         },
       });
 
@@ -343,7 +387,8 @@ export class PatientVideoService {
     targetRom: number | null,
   ) {
     const aiServiceUrl =
-      this.configService.get<string>('AI_SERVICE_URL') || 'http://localhost:8000';
+      this.configService.get<string>('AI_SERVICE_URL') ||
+      'http://localhost:8000';
     const aiVideoPath = this.toAiVideoPath(videoUrl);
 
     setImmediate(async () => {
@@ -376,7 +421,8 @@ export class PatientVideoService {
           this.buildAiUpdateData(aiResult.data),
         );
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
+        const message =
+          error instanceof Error ? error.message : 'Unknown error';
         this.logger.error(
           `Background AI analysis failed for patient video ${patientVideoId}: ${message}`,
         );
@@ -385,7 +431,6 @@ export class PatientVideoService {
   }
 
   private buildAiUpdateData(aiResult: AiAnalysisResult): Partial<PatientVideo> {
-    const criteriaScores = aiResult.criteria_scores;
     const updateData: Partial<PatientVideo> = {
       ai_score: aiResult.ai_score ?? undefined,
       angle_landmark: aiResult.angle_landmark as never,
@@ -393,22 +438,6 @@ export class PatientVideoService {
         ? new Date(aiResult.analyzed_at)
         : undefined,
     };
-
-    if (criteriaScores && typeof criteriaScores === 'object') {
-      updateData.qom_score = criteriaScores.qom_score ?? undefined;
-      updateData.criteria_scores = criteriaScores as never;
-
-      if (criteriaScores.alignment !== undefined) {
-        updateData.alignment = {
-          score: criteriaScores.alignment,
-          issues: criteriaScores.issues ?? [],
-        } as never;
-      }
-    }
-
-    if (aiResult.compensation_events !== undefined) {
-      updateData.compensatory_movement = aiResult.compensation_events as never;
-    }
 
     return updateData;
   }
@@ -422,7 +451,11 @@ export class PatientVideoService {
     return videoUrl;
   }
 
-  private async assertCanReadVideo(video: PatientVideo, userId: number, userRole: string) {
+  private async assertCanReadVideo(
+    video: PatientVideo,
+    userId: number,
+    userRole: string,
+  ) {
     if (userRole === RoleEnum.Admin) {
       return;
     }
@@ -438,15 +471,23 @@ export class PatientVideoService {
     if (userRole === RoleEnum.PT) {
       const ptProfile = await this.getPtProfileByUserId(userId);
       if (video.pt_id !== ptProfile.id) {
-        throw new ForbiddenException('PT can only access assigned patient videos');
+        throw new ForbiddenException(
+          'PT can only access assigned patient videos',
+        );
       }
       return;
     }
 
-    throw new ForbiddenException('Role is not allowed to access patient videos');
+    throw new ForbiddenException(
+      'Role is not allowed to access patient videos',
+    );
   }
 
-  private async assertCanModifyVideo(video: PatientVideo, userId: number, userRole: string) {
+  private async assertCanModifyVideo(
+    video: PatientVideo,
+    userId: number,
+    userRole: string,
+  ) {
     if (userRole === RoleEnum.Admin) {
       return;
     }
@@ -459,10 +500,16 @@ export class PatientVideoService {
       return;
     }
 
-    throw new ForbiddenException('Only the owning patient or admin can modify this video');
+    throw new ForbiddenException(
+      'Only the owning patient or admin can modify this video',
+    );
   }
 
-  private async assertCanReanalyzeVideo(video: PatientVideo, userId: number, userRole: string) {
+  private async assertCanReanalyzeVideo(
+    video: PatientVideo,
+    userId: number,
+    userRole: string,
+  ) {
     if (userRole === RoleEnum.Admin) {
       return;
     }
@@ -470,7 +517,9 @@ export class PatientVideoService {
     if (userRole === RoleEnum.Patient) {
       const patientProfile = await this.getPatientProfileByUserId(userId);
       if (video.patient_id !== patientProfile.id) {
-        throw new ForbiddenException('You cannot reanalyze another patient video');
+        throw new ForbiddenException(
+          'You cannot reanalyze another patient video',
+        );
       }
       return;
     }
@@ -478,15 +527,23 @@ export class PatientVideoService {
     if (userRole === RoleEnum.PT) {
       const ptProfile = await this.getPtProfileByUserId(userId);
       if (video.pt_id !== ptProfile.id) {
-        throw new ForbiddenException('PT can only reanalyze assigned patient videos');
+        throw new ForbiddenException(
+          'PT can only reanalyze assigned patient videos',
+        );
       }
       return;
     }
 
-    throw new ForbiddenException('Role is not allowed to reanalyze patient videos');
+    throw new ForbiddenException(
+      'Role is not allowed to reanalyze patient videos',
+    );
   }
 
-  private async assertCanAccessProgress(planItemId: number, userId: number, userRole: string) {
+  private async assertCanAccessProgress(
+    planItemId: number,
+    userId: number,
+    userRole: string,
+  ) {
     const planItem = await this.planItemRepository.findOne({
       where: { id: planItemId },
       relations: ['planing'],
@@ -503,7 +560,9 @@ export class PatientVideoService {
     if (userRole === RoleEnum.Patient) {
       const patientProfile = await this.getPatientProfileByUserId(userId);
       if (planItem.planing.patient_id !== patientProfile.id) {
-        throw new ForbiddenException('You cannot access another patient progress');
+        throw new ForbiddenException(
+          'You cannot access another patient progress',
+        );
       }
       return;
     }
@@ -511,7 +570,9 @@ export class PatientVideoService {
     if (userRole === RoleEnum.PT) {
       const ptProfile = await this.getPtProfileByUserId(userId);
       if (planItem.planing.pt_id !== ptProfile.id) {
-        throw new ForbiddenException('PT can only access assigned patient progress');
+        throw new ForbiddenException(
+          'PT can only access assigned patient progress',
+        );
       }
       return;
     }
@@ -532,7 +593,9 @@ export class PatientVideoService {
   }
 
   private async getPtProfileByUserId(userId: number) {
-    const ptProfile = await this.ptRepository.findOne({ where: { user_id: userId } });
+    const ptProfile = await this.ptRepository.findOne({
+      where: { user_id: userId },
+    });
 
     if (!ptProfile) {
       throw new NotFoundException('PT profile not found');
@@ -552,36 +615,6 @@ export class PatientVideoService {
   }
 
   private normalizeVideo(video: PatientVideo) {
-    video.criteria_scores = this.parseJsonField(
-      video.criteria_scores,
-      'criteria_scores',
-      video.id,
-    ) as never;
-    video.compensatory_movement = this.parseJsonField(
-      video.compensatory_movement,
-      'compensatory_movement',
-      video.id,
-    ) as never;
-    video.alignment = this.parseJsonField(
-      video.alignment,
-      'alignment',
-      video.id,
-    ) as never;
     return video;
-  }
-
-  private parseJsonField(value: unknown, fieldName: string, videoId: number) {
-    if (typeof value !== 'string') {
-      return value;
-    }
-
-    try {
-      return JSON.parse(value);
-    } catch {
-      this.logger.warn(
-        `Failed to parse ${fieldName} for patient video ${videoId}. Returning the raw value.`,
-      );
-      return value;
-    }
   }
 }

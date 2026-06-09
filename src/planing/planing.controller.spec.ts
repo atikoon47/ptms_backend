@@ -76,12 +76,7 @@ describe('PlaningController', () => {
 
       await controller.findAll({ page: 1, limit: 20 }, req);
 
-      expect(mockPlaningService.findAll).toHaveBeenCalledWith(
-        10,
-        'PT',
-        1,
-        20,
-      );
+      expect(mockPlaningService.findAll).toHaveBeenCalledWith(10, 'PT', 1, 20);
     });
   });
 
@@ -92,11 +87,7 @@ describe('PlaningController', () => {
 
       await controller.findOne('1', req);
 
-      expect(mockPlaningService.findOne).toHaveBeenCalledWith(
-        1,
-        20,
-        'Patient',
-      );
+      expect(mockPlaningService.findOne).toHaveBeenCalledWith(1, 20, 'Patient');
     });
   });
 
@@ -108,12 +99,7 @@ describe('PlaningController', () => {
 
       await controller.update('1', dto, req);
 
-      expect(mockPlaningService.update).toHaveBeenCalledWith(
-        1,
-        dto,
-        10,
-        'PT',
-      );
+      expect(mockPlaningService.update).toHaveBeenCalledWith(1, dto, 10, 'PT');
     });
   });
 

@@ -69,9 +69,9 @@ describe('PtVideoController', () => {
       };
       const req = { user: { userId: 7 } };
 
-      expect(() =>
-        controller.create(undefined as never, dto, req),
-      ).toThrow(new BadRequestException('file is required'));
+      expect(() => controller.create(undefined as never, dto, req)).toThrow(
+        new BadRequestException('file is required'),
+      );
     });
   });
 
@@ -105,7 +105,7 @@ describe('PtVideoController', () => {
       const expected = { affected: 1 };
       mockPtVideoService.update.mockResolvedValue(expected);
 
-      const result = await controller.update('5', dto,);
+      const result = await controller.update('5', dto);
 
       expect(result).toEqual(expected);
       expect(service.update).toHaveBeenCalledWith(5, dto);

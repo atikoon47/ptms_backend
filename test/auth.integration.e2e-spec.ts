@@ -32,7 +32,9 @@ import { RoleEnum } from '../src/users/enums/role.enum';
 class ProtectedAuthTestController {
   @UseGuards(JwtAuthGuard)
   @Get('protected')
-  getProtected(@Req() req: { user: { userId: number; username: string; role: string } }) {
+  getProtected(
+    @Req() req: { user: { userId: number; username: string; role: string } },
+  ) {
     return req.user;
   }
 }
@@ -102,7 +104,16 @@ describe('Auth integration (real database)', () => {
           username: process.env.DATABASE_USERNAME,
           password: process.env.DATABASE_PASSWORD,
           database: process.env.DB_NAME,
-          entities: [user, pt, patient, staff, planing, PlanItem, PtVideo, PatientVideo],
+          entities: [
+            user,
+            pt,
+            patient,
+            staff,
+            planing,
+            PlanItem,
+            PtVideo,
+            PatientVideo,
+          ],
           synchronize: false,
         }),
         AuthModule,
@@ -112,11 +123,15 @@ describe('Auth integration (real database)', () => {
 
     app = moduleFixture.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
     await app.init();
 
     dataSource = moduleFixture.get(DataSource);
-    userRepository = moduleFixture.get<Repository<user>>(getRepositoryToken(user));
+    userRepository = moduleFixture.get<Repository<user>>(
+      getRepositoryToken(user),
+    );
     await cleanupTestUsers();
   });
 
@@ -155,9 +170,9 @@ describe('Auth integration (real database)', () => {
 
     expect(persistedUser).toBeTruthy();
     expect(persistedUser?.password_hash).not.toBe(payload.password);
-    expect(await bcrypt.compare(payload.password, persistedUser!.password_hash)).toBe(
-      true,
-    );
+    expect(
+      await bcrypt.compare(payload.password, persistedUser!.password_hash),
+    ).toBe(true);
     expect(persistedUser?.pt).toBeTruthy();
     expect(persistedUser?.pt.user_id).toBe(persistedUser?.id);
   });

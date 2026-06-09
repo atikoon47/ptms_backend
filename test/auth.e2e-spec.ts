@@ -1,4 +1,9 @@
-import { ConflictException, INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import {
+  ConflictException,
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -27,7 +32,9 @@ describe('AuthController (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api');
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
     await app.init();
   });
 
@@ -62,7 +69,9 @@ describe('AuthController (e2e)', () => {
         .send(validRegisterPayload)
         .expect(201);
 
-      expect(mockAuthService.register).toHaveBeenCalledWith(validRegisterPayload);
+      expect(mockAuthService.register).toHaveBeenCalledWith(
+        validRegisterPayload,
+      );
     });
 
     it('rejects registration when email format is invalid', async () => {

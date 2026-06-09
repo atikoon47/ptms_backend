@@ -43,6 +43,9 @@ export class patient {
   @Column({ length: 20, nullable: true })
   caregiver_contact: string;
 
+  @Column({ type: 'varchar', length: 50, nullable: true, unique: true })
+  line_user_id: string | null;
+
   @OneToOne(() => user, (user) => user.patient)
   @JoinColumn({ name: 'user_id' })
   user: user;

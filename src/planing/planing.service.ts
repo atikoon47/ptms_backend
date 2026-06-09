@@ -263,9 +263,7 @@ export class PlaningService {
         where: { user_id: userId },
       });
       if (plan.pt_id !== ptProfile?.id) {
-        throw new ForbiddenException(
-          'You can only update plans you created',
-        );
+        throw new ForbiddenException('You can only update plans you created');
       }
     }
 
@@ -298,9 +296,7 @@ export class PlaningService {
         where: { user_id: userId },
       });
       if (plan.pt_id !== ptProfile?.id) {
-        throw new ForbiddenException(
-          'You can only delete plans you created',
-        );
+        throw new ForbiddenException('You can only delete plans you created');
       }
     }
 

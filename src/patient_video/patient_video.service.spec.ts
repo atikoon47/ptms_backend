@@ -16,6 +16,7 @@ import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { RoleEnum } from 'src/users/enums/role.enum';
 import { PatientVideoService } from './patient_video.service';
 import { PatientVideo } from './entities/patient_video.entity';
+import { NotificationService } from 'src/notification/notification.service';
 
 describe('PatientVideoService', () => {
   let service: PatientVideoService;
@@ -61,6 +62,10 @@ describe('PatientVideoService', () => {
     get: jest.fn(),
   };
 
+  const mockNotificationService = {
+    notifyPatientReview: jest.fn().mockResolvedValue(undefined),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -96,6 +101,10 @@ describe('PatientVideoService', () => {
         {
           provide: ConfigService,
           useValue: mockConfigService,
+        },
+        {
+          provide: NotificationService,
+          useValue: mockNotificationService,
         },
       ],
     }).compile();
@@ -197,12 +206,7 @@ describe('PatientVideoService', () => {
           plan_item_id: 8,
         }),
       );
-      expect(queueSpy).toHaveBeenCalledWith(
-        1,
-        createDto,
-        '/video.mp4',
-        120,
-      );
+      expect(queueSpy).toHaveBeenCalledWith(1, createDto, '/video.mp4', 120);
     });
 
     it('throws when a non-patient tries to upload', async () => {
@@ -350,12 +354,12 @@ describe('PatientVideoService', () => {
   });
 
   describe('findOne', () => {
-    it('returns a normalized video for the owning patient', async () => {
+    it('returns a video for the owning patient', async () => {
       mockPatientRepository.findOne.mockResolvedValue({ id: 7, user_id: 1 });
       mockPatientVideoRepository.findOneBy.mockResolvedValue({
         id: 1,
         patient_id: 7,
-        criteria_scores: '{"qom_score":88}',
+        ai_score: 88,
       });
 
       const result = await service.findOne(1, 1, RoleEnum.Patient);
@@ -363,7 +367,7 @@ describe('PatientVideoService', () => {
       expect(result).toEqual({
         id: 1,
         patient_id: 7,
-        criteria_scores: { qom_score: 88 },
+        ai_score: 88,
       });
     });
 
@@ -487,6 +491,110 @@ describe('PatientVideoService', () => {
       await expect(service.ptReview(1, 2, 8, 'Good')).rejects.toThrow(
         new ForbiddenException('Not your patient'),
       );
+    });
+
+    it('triggers notification after successful review', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+        })
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+          pt_score: 8,
+          pt_review: 'Great',
+        });
+      mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
+
+      await service.ptReview(1, 2, 8, 'Great');
+
+      // sendReviewNotification is called via setImmediate, verify it was invoked
+      // by checking the private method was called (spy on sendReviewNotification)
+      const sendSpy = jest.spyOn(service as any, 'sendReviewNotification');
+      // Re-run to check spy
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+        })
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+          pt_score: 8,
+          pt_review: 'Great',
+        });
+      await service.ptReview(1, 2, 8, 'Great');
+      expect(sendSpy).toHaveBeenCalled();
+    });
+
+    it('passes PT full_name as ptName in notification payload', async () => {
+      mockPtRepository.findOne.mockResolvedValue({
+        id: 9,
+        user_id: 2,
+        full_name: 'กภ. วิชัย รักเรียน',
+      });
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+        })
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          body_part: 'Knee',
+          pt_score: 8,
+          pt_review: 'Great progress!',
+        });
+      mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
+
+      mockNotificationService.notifyPatientReview.mockClear();
+      await service.ptReview(1, 2, 8, 'Great progress!');
+
+      // Yield execution to event loop for setImmediate notification callback
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockNotificationService.notifyPatientReview).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({
+          ptName: 'กภ. วิชัย รักเรียน',
+          ptScore: 8,
+          ptReview: 'Great progress!',
+        }),
+      );
+    });
+
+    it('returns review result even when notification service throws', async () => {
+      mockPtRepository.findOne.mockResolvedValue({ id: 9, user_id: 2 });
+      mockPatientVideoRepository.findOneBy
+        .mockResolvedValueOnce({ id: 1, pt_id: 9, patient_id: 7 })
+        .mockResolvedValueOnce({
+          id: 1,
+          pt_id: 9,
+          patient_id: 7,
+          pt_score: 8,
+          pt_review: 'Good',
+        });
+      mockPatientVideoRepository.update.mockResolvedValue({ affected: 1 });
+      mockNotificationService.notifyPatientReview.mockRejectedValue(
+        new Error('Notification failed'),
+      );
+
+      // ptReview should still return successfully because notification is async (setImmediate)
+      const result = await service.ptReview(1, 2, 8, 'Good');
+      expect(result).toEqual(expect.objectContaining({ id: 1, pt_score: 8 }));
     });
   });
 

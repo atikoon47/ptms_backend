@@ -24,6 +24,7 @@ import { PlanItemModule } from './plan_item/plan_item.module';
 import { PatientVideoModule } from './patient_video/patient_video.module';
 import { AuthModule } from './auth/auth.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { NotificationModule } from './notification/notification.module';
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     PatientVideoModule,
     AuthModule,
     DashboardModule,
+    NotificationModule,
   ],
   controllers: [AppController],
   providers: [AppService],

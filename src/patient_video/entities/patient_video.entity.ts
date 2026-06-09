@@ -9,7 +9,6 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
-  OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
@@ -50,21 +49,6 @@ export class PatientVideo {
 
   @Column({ type: 'timestamp', nullable: true })
   analyzed_at: Date;
-
-  @Column({ type: 'jsonb', nullable: true })
-  criteria_scores: JSON; // { form_accuracy, smoothness, balance, consistency, compensatory_movement, alignment, qom_score }
-
-  @Column({ type: 'numeric', precision: 5, scale: 2, nullable: true })
-  qom_score: number; // Overall Quality of Movement Score (0-100)
-
-  @Column({ type: 'jsonb', nullable: true })
-  compensatory_movement: JSON; // { detected, type, severity, score, events }
-
-  @Column({ type: 'jsonb', nullable: true })
-  alignment: JSON; // { score, alignment, issues }
-
-  @Column({ length: 20, nullable: true, default: 'isolated' })
-  movement_type: string; // 'isolated' | 'combined'
 
   @Column({ nullable: true })
   pt_score: number;

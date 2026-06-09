@@ -161,12 +161,7 @@ describe('PatientVideoController', () => {
       const result = await controller.ptReview(1, mockReq, mockBody);
 
       expect(result).toEqual(expectedResult);
-      expect(service.ptReview).toHaveBeenCalledWith(
-        1,
-        1,
-        8,
-        'Good progress',
-      );
+      expect(service.ptReview).toHaveBeenCalledWith(1, 1, 8, 'Good progress');
     });
 
     it('normalizes missing review text to an empty string', async () => {

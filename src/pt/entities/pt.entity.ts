@@ -24,6 +24,9 @@ export class pt {
   @Column({ length: 20, nullable: true })
   phone_number: string;
 
+  @Column({ type: 'varchar', length: 50, nullable: true, unique: true })
+  line_user_id: string | null;
+
   @OneToOne(() => user, (user) => user.pt)
   @JoinColumn({ name: 'user_id' })
   user: user;

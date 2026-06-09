@@ -83,3 +83,9 @@ env/
 
 #Test
 /TEST_PLAN.md
+
+#KIRO
+.kiro
+
+#TASK.md
+/TASK.md

@@ -9,6 +9,7 @@ import { PlanItem } from 'src/plan_item/entities/plan_item.entity';
 import { PtVideo } from 'src/pt_video/entities/pt_video.entity';
 import { HttpModule } from '@nestjs/axios';
 import { pt } from 'src/pt/entities/pt.entity';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { pt } from 'src/pt/entities/pt.entity';
       pt,
     ]),
     HttpModule,
+    NotificationModule,
   ],
   controllers: [PatientVideoController],
   providers: [PatientVideoService],

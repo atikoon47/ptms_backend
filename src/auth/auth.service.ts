@@ -34,45 +34,54 @@ export class AuthService {
       throw new ConflictException('User or Email already exists');
     }
     const hash = await bcrypt.hash(registerDto.password, 10);
-    return this.dataSource.transaction(async (manager) => {
-      const newUser = await manager.save(user, {
-        username: registerDto.username,
-        email: registerDto.email,
-        password_hash: hash,
-        user_role: registerDto.role,
+    try {
+      const newUser = await this.dataSource.transaction(async (manager) => {
+        const saved = await manager.save(user, {
+          username: registerDto.username,
+          email: registerDto.email,
+          password_hash: hash,
+          user_role: registerDto.role,
+        });
+        switch (registerDto.role) {
+          case 'PT':
+            await manager.save(pt, {
+              user_id: saved.id,
+              full_name: registerDto.full_name,
+              phone_number: registerDto.phone_number,
+            });
+            break;
+          case 'Patient':
+            await manager.save(patient, {
+              user_id: saved.id,
+              full_name: registerDto.full_name,
+              phone_number: registerDto.phone_number,
+            });
+            break;
+          case 'Admin':
+          case 'Team PT':
+            await manager.save(staff, {
+              user_id: saved.id,
+              full_name: registerDto.full_name,
+              phone_number: registerDto.phone_number,
+            });
+            break;
+        }
+        return saved;
       });
-      switch (registerDto.role) {
-        case 'PT':
-          await manager.save(pt, {
-            user_id: newUser.id,
-            full_name: registerDto.full_name,
-            phone_number: registerDto.phone_number,
-          });
-          break;
-        case 'Patient':
-          await manager.save(patient, {
-            user_id: newUser.id,
-            full_name: registerDto.full_name,
-            phone_number: registerDto.phone_number,
-          });
-          break;
-        case 'Admin':
-        case 'Team PT':
-          await manager.save(staff, {
-            user_id: newUser.id,
-            full_name: registerDto.full_name,
-            phone_number: registerDto.phone_number,
-          });
-          break;
+      const { password_hash, ...result } = newUser;
+      return result;
+    } catch (error) {
+      if (error?.code === '23505') {
+        throw new ConflictException('User or Email already exists');
       }
-      return newUser;
-    });
+      throw error;
+    }
   }
 
   async login(signinDto: SigninDto) {
     const user = await this.authRepository.findOne({
       where: { username: signinDto.username },
-      relations: ['pt', 'patient'],
+      relations: ['pt', 'patient', 'staff'],
     });
     const isMatch = await bcrypt.compare(
       signinDto.password,
@@ -94,6 +103,7 @@ export class AuthService {
     };
     if (user.patient?.id) response.patient_id = user.patient.id;
     if (user.pt?.id) response.pt_id = user.pt.id;
+    if (user.staff?.id) response.staff_id = user.staff.id;
     return response;
   }
 }

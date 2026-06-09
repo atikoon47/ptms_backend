@@ -189,9 +189,7 @@ describe('PlanItemService', () => {
     it('should throw NotFoundException when item not found', async () => {
       mockPlanItemRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.findOne(999, 42)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(service.findOne(999, 42)).rejects.toThrow(NotFoundException);
     });
 
     it('should throw NotFoundException when item does not belong to plan', async () => {
@@ -264,13 +262,7 @@ describe('PlanItemService', () => {
       mockPtVideoRepository.findOne.mockResolvedValue(null); // video not found
 
       await expect(
-        service.update(
-          1,
-          42,
-          { pt_video_id: 999 } as any,
-          10,
-          RoleEnum.PT,
-        ),
+        service.update(1, 42, { pt_video_id: 999 } as any, 10, RoleEnum.PT),
       ).rejects.toThrow(NotFoundException);
     });
   });
@@ -295,18 +287,18 @@ describe('PlanItemService', () => {
     it('should throw NotFoundException when item not found', async () => {
       mockPlanItemRepository.findOne.mockResolvedValue(null);
 
-      await expect(
-        service.remove(999, 42, 10, RoleEnum.PT),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.remove(999, 42, 10, RoleEnum.PT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should throw NotFoundException when item not under the specified plan', async () => {
       const mockItem = { id: 1, planing_id: 50 };
       mockPlanItemRepository.findOne.mockResolvedValue(mockItem);
 
-      await expect(
-        service.remove(1, 42, 10, RoleEnum.PT),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.remove(1, 42, 10, RoleEnum.PT)).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('should throw ForbiddenException when PT does not own the plan', async () => {
@@ -318,9 +310,9 @@ describe('PlanItemService', () => {
       mockPlaningRepository.findOne.mockResolvedValue(mockPlan);
       mockPtRepository.findOne.mockResolvedValue(mockPtProfile);
 
-      await expect(
-        service.remove(1, 42, 10, RoleEnum.PT),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.remove(1, 42, 10, RoleEnum.PT)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 });

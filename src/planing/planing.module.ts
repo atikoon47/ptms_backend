@@ -11,7 +11,14 @@ import { PatientVideo } from 'src/patient_video/entities/patient_video.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([planing, PlanItem, pt, patient, PtVideo, PatientVideo]),
+    TypeOrmModule.forFeature([
+      planing,
+      PlanItem,
+      pt,
+      patient,
+      PtVideo,
+      PatientVideo,
+    ]),
   ],
   controllers: [PlaningController],
   providers: [PlaningService],

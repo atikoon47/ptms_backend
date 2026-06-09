@@ -97,12 +97,7 @@ describe('PlanItemController', () => {
 
       await controller.remove(42, 1, req);
 
-      expect(mockPlanItemService.remove).toHaveBeenCalledWith(
-        1,
-        42,
-        10,
-        'PT',
-      );
+      expect(mockPlanItemService.remove).toHaveBeenCalledWith(1, 42, 10, 'PT');
     });
   });
 });

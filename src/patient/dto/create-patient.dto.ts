@@ -6,6 +6,7 @@ import {
   IsString,
   IsEnum,
   IsDateString,
+  Matches,
 } from 'class-validator';
 import { gender_type } from '../enums/gender_type.enum';
 
@@ -79,4 +80,17 @@ export class CreatePatientDto {
   @IsOptional()
   @IsString()
   caregiver_contact?: string;
+
+  @ApiProperty({
+    description: 'LINE User ID สำหรับรับแจ้งเตือน (format: U + 32 hex chars)',
+    example: 'U1234567890abcdef1234567890abcdef',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^U[0-9a-f]{32}$/, {
+    message:
+      'line_user_id must be in LINE User ID format (U + 32 hex characters)',
+  })
+  line_user_id?: string;
 }

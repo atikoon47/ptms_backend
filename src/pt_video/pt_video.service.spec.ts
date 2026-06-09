@@ -96,7 +96,9 @@ describe('PtVideoService', () => {
         target_angle: 145,
       };
 
-      jest.spyOn(require('fs'), 'createReadStream').mockReturnValue({} as never);
+      jest
+        .spyOn(require('fs'), 'createReadStream')
+        .mockReturnValue({} as never);
       mockPtRepository.findOne.mockResolvedValue(profile);
       mockPtVideoRepository.create.mockReturnValue(created);
       mockPtVideoRepository.save.mockResolvedValue(created);
@@ -104,7 +106,11 @@ describe('PtVideoService', () => {
       mockHttpService.axiosRef.post.mockResolvedValue({ data: { rom: 145 } });
       mockPtVideoRepository.findOne.mockResolvedValue(finalVideo);
 
-      const result = await service.create(createDto, 7, '/uploads/pt_video/video.mp4');
+      const result = await service.create(
+        createDto,
+        7,
+        '/uploads/pt_video/video.mp4',
+      );
 
       expect(result).toEqual(finalVideo);
       expect(mockPtVideoRepository.create).toHaveBeenCalledWith({
@@ -134,7 +140,9 @@ describe('PtVideoService', () => {
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
 
-      jest.spyOn(require('fs'), 'createReadStream').mockReturnValue({} as never);
+      jest
+        .spyOn(require('fs'), 'createReadStream')
+        .mockReturnValue({} as never);
       mockPtRepository.findOne.mockResolvedValue(profile);
       mockPtVideoRepository.create.mockReturnValue(created);
       mockPtVideoRepository.save.mockResolvedValue(created);
@@ -142,11 +150,18 @@ describe('PtVideoService', () => {
       mockHttpService.axiosRef.post.mockRejectedValue(new Error('timeout'));
       mockPtVideoRepository.findOne.mockResolvedValue(created);
 
-      const result = await service.create(createDto, 7, '/uploads/pt_video/video.mp4');
+      const result = await service.create(
+        createDto,
+        7,
+        '/uploads/pt_video/video.mp4',
+      );
 
       expect(result).toEqual(created);
       expect(mockPtVideoRepository.update).not.toHaveBeenCalled();
-      expect(consoleSpy).toHaveBeenCalledWith('FastAPI analyze failed:', 'timeout');
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'FastAPI analyze failed:',
+        'timeout',
+      );
     });
 
     it('throws when the user has no PT profile', async () => {
@@ -157,6 +172,67 @@ describe('PtVideoService', () => {
       ).rejects.toThrow(
         new NotFoundException('PT profile not found for this user'),
       );
+    });
+
+    it('does not update target_angle when AI returns invalid response shape', async () => {
+      const profile = { id: 11, user_id: 7 };
+      const created = {
+        id: 5,
+        ...createDto,
+        pt_id: 11,
+        video_url: '/uploads/pt_video/video.mp4',
+      };
+
+      jest
+        .spyOn(require('fs'), 'createReadStream')
+        .mockReturnValue({} as never);
+      mockPtRepository.findOne.mockResolvedValue(profile);
+      mockPtVideoRepository.create.mockReturnValue(created);
+      mockPtVideoRepository.save.mockResolvedValue(created);
+      mockConfigService.get.mockReturnValue('http://ai-service');
+      // AI returns success but without rom field
+      mockHttpService.axiosRef.post.mockResolvedValue({
+        data: { status: 'ok' },
+      });
+      mockPtVideoRepository.findOne.mockResolvedValue(created);
+
+      const result = await service.create(
+        createDto,
+        7,
+        '/uploads/pt_video/video.mp4',
+      );
+
+      expect(result).toEqual(created);
+      expect(mockPtVideoRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('preserves rom value of 0 as a valid target_angle', async () => {
+      const profile = { id: 11, user_id: 7 };
+      const created = {
+        id: 5,
+        ...createDto,
+        pt_id: 11,
+        video_url: '/uploads/pt_video/video.mp4',
+      };
+      const finalVideo = { ...created, target_angle: 0 };
+
+      jest
+        .spyOn(require('fs'), 'createReadStream')
+        .mockReturnValue({} as never);
+      mockPtRepository.findOne.mockResolvedValue(profile);
+      mockPtVideoRepository.create.mockReturnValue(created);
+      mockPtVideoRepository.save.mockResolvedValue(created);
+      mockConfigService.get.mockReturnValue('http://ai-service');
+      // AI returns rom: 0 which is a valid measurement
+      mockHttpService.axiosRef.post.mockResolvedValue({ data: { rom: 0 } });
+      mockPtVideoRepository.findOne.mockResolvedValue(finalVideo);
+
+      await service.create(createDto, 7, '/uploads/pt_video/video.mp4');
+
+      // rom: 0 is a valid angle — must NOT be treated as missing
+      expect(mockPtVideoRepository.update).toHaveBeenCalledWith(5, {
+        target_angle: 0,
+      });
     });
   });
 

@@ -17,7 +17,11 @@ export class RegisterDto {
   @IsEmail()
   email: string;
 
-  @ApiProperty({ enum: RoleEnum, enumName: 'RoleEnum', example: RoleEnum.Patient })
+  @ApiProperty({
+    enum: RoleEnum,
+    enumName: 'RoleEnum',
+    example: RoleEnum.Patient,
+  })
   @IsEnum(RoleEnum)
   role: RoleEnum;
 

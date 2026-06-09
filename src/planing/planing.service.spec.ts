@@ -286,10 +286,7 @@ describe('PlaningService', () => {
   // ===== FIND BY PATIENT ID =====
   describe('findByPatientId', () => {
     it('should return plans for the given patient', async () => {
-      mockPlaningRepository.findAndCount.mockResolvedValue([
-        [{ id: 1 }],
-        1,
-      ]);
+      mockPlaningRepository.findAndCount.mockResolvedValue([[{ id: 1 }], 1]);
 
       const result = await service.findByPatientId(5, 10, RoleEnum.PT);
 
@@ -312,10 +309,7 @@ describe('PlaningService', () => {
         id: 5,
         user_id: 20,
       });
-      mockPlaningRepository.findAndCount.mockResolvedValue([
-        [{ id: 1 }],
-        1,
-      ]);
+      mockPlaningRepository.findAndCount.mockResolvedValue([[{ id: 1 }], 1]);
 
       const result = await service.findByPatientId(5, 20, RoleEnum.Patient);
 
@@ -355,9 +349,9 @@ describe('PlaningService', () => {
         user_id: 20,
       });
 
-      await expect(
-        service.findOne(1, 20, RoleEnum.Patient),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.findOne(1, 20, RoleEnum.Patient)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
   });
 

@@ -65,7 +65,7 @@ describe('AuthService', () => {
   describe('register', () => {
     const createRegisterDto = (role: RoleEnum) => ({
       username: `${role.toLowerCase().replace(/\s+/g, '-')}-user`,
-      email: `${role.toLowerCase().replace(/\s+/g, '-') }@example.com`,
+      email: `${role.toLowerCase().replace(/\s+/g, '-')}@example.com`,
       password: 'password123',
       role,
       full_name: `${role} User`,

@@ -55,7 +55,10 @@ export class PatientVideoController {
           ],
         },
         planing_id: { type: 'number', description: 'Planning id (optional)' },
-        plan_item_id: { type: 'number', description: 'Plan item id (optional)' },
+        plan_item_id: {
+          type: 'number',
+          description: 'Plan item id (optional)',
+        },
         pain_score: {
           type: 'number',
           description: 'Pain score 0-10 (optional)',
@@ -109,7 +112,11 @@ export class PatientVideoController {
 
   @Get()
   findAll(@Query() query: FindPatientVideoQueryDto, @Request() req) {
-    return this.patientVideoService.findAll(query, req.user.userId, req.user.role);
+    return this.patientVideoService.findAll(
+      query,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Get(':id')
@@ -163,7 +170,11 @@ export class PatientVideoController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleEnum.PT, RoleEnum.Admin)
   reanalyze(@Param('id', ParseIntPipe) id: number, @Request() req) {
-    return this.patientVideoService.reanalyze(id, req.user.userId, req.user.role);
+    return this.patientVideoService.reanalyze(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @Delete(':id')
