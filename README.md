@@ -14,6 +14,9 @@
 | JWT | Authentication |
 | Multer | File Upload (Video) |
 | Swagger | API Documentation |
+| ServeStatic | Serve uploaded files (video/image) |
+| Nodemailer | Email notifications via SMTP |
+| LINE Messaging API | Push notifications to patients via LINE |
 | FastAPI | AI Service (Python) |
 | MediaPipe 0.10+ | Pose Landmark Detection (33 points) |
 | OpenCV | Video Processing & Visualization |
@@ -51,7 +54,7 @@ cd ..
 
 # Setup Database
 cp .env.example .env
-psql -U postgres -d ptms_db -f ptms_final.sql
+psql -U postgres -d ptms_db -f ptms.sql
 ```
 
 ---
@@ -280,6 +283,8 @@ ptms/
 │   ├── planing/        # Treatment plans (Master)
 │   ├── plan_item/      # Plan items (Detail)
 │   ├── patient_video/  # Patient videos → FastAPI → ai_score + PT review
+│   ├── dashboard/      # QOM analytics dashboard (Patient & PT views)
+│   ├── notification/   # LINE + Email notification service
 │   └── enum/           # Shared enums (body_part, role, gender)
 ├── ai_service/
 │   ├── main.py         # FastAPI app (POST /analyze)
@@ -289,9 +294,8 @@ ptms/
 │   │   └── pose_landmarker_lite.task  # MediaPipe model (5.6 MB)
 │   └── service/
 │       └── ai_service.py  # MediaPipe logic (analyze_video, calculate_ai_score)
-├── patient_uploads/    # Patient video storage
-├── uploads/            # PT video storage
-├── ptms_final.sql      # Database schema + mock data
+├── uploads/            # PT video storage (auto-created)
+├── ptms.sql            # Consolidated database schema + mock data
 └── .env.example        # Environment variables template
 ```
 
@@ -318,18 +322,34 @@ ptms/
 | `POST /planing` | PT | สร้างแผนการรักษา |
 | `POST /patient-video` | Patient | อัปโหลดคลิปออกกำลังกาย |
 | `PATCH /patient-video/:id/review` | PT | ให้คะแนน + review |
+| `GET /dashboard/patient/:patientId` | JWT | QOM analytics dashboard สำหรับ Patient |
+| `GET /dashboard/pt/:ptUserId` | JWT | Patient summaries dashboard สำหรับ PT |
 
 ---
 
 ## ⚙️ Environment Variables (.env)
 
 ```env
+# Database
 DB_HOST=localhost
 DB_PORT=5432
 DATABASE_USERNAME=postgres
 DATABASE_PASSWORD=yourpassword
 DB_NAME=ptms_db
 JWT_SECRET=your_jwt_secret_key
+
+# AI Service
+AI_SERVICE_URL=http://localhost:8000
+
+# LINE Messaging API
+LINE_CHANNEL_ACCESS_TOKEN=your_line_channel_access_token_here
+
+# SMTP Configuration (Gmail or other SMTP)
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_email@gmail.com
+SMTP_PASS=your_app_password
+SMTP_FROM_EMAIL=your_email@gmail.com
 ```
 
 ---
@@ -396,6 +416,78 @@ pg_ctl status
 # Verify .env configuration
 cat .env
 ```
+
+---
+
+## 📊 Dashboard API
+
+Dashboard module ให้ข้อมูลสรุปสำหรับ Patient และ PT
+
+### GET `/dashboard/patient/:patientId` 🔒
+
+QOM analytics dashboard สำหรับ Patient
+
+```json
+// Response
+{
+  "total_sessions": 5,
+  "latest_qom_score": 85,
+  "improvement_from_baseline": 15,
+  "qom_history": [
+    { "date": "2026-03-01", "score": 70, "status": "reviewed" },
+    { "date": "2026-03-05", "score": 85, "status": "reviewed" }
+  ],
+  "active_plan": {
+    "plan_name": "Stroke Recovery: Week 1-4",
+    "status": "ACTIVE"
+  }
+}
+```
+
+### GET `/dashboard/pt/:ptUserId` 🔒
+
+Patient summaries dashboard สำหรับ PT — แสดงรายการ patient ทั้งหมดพร้อมสถานะ
+
+---
+
+## 🔔 Notification System
+
+ระบบแจ้งเตือนอัตโนมัติเมื่อ PT review วิดีโอเสร็จ ส่งผ่าน 2 ช่องทาง:
+
+| Channel | Condition | Config |
+|---------|-----------|--------|
+| **LINE** | Patient มี `line_user_id` | `LINE_CHANNEL_ACCESS_TOKEN` |
+| **Email** | Patient มี email ใน `users` table | `SMTP_*` env vars |
+
+### Notification Payload
+
+```json
+{
+  "patientName": "Mr. Bob Smith",
+  "planName": "Stroke Recovery: Week 1-4",
+  "bodyPart": "Elbow",
+  "aiScore": 78,
+  "qomScore": 85,
+  "ptScore": 90,
+  "ptReview": "Good ROM improvement!"
+}
+```
+
+> ⚠️ Notification จะไม่ throw error กลับไปที่ calling flow — failure จะ log แต่ไม่กระทบ business logic
+
+---
+
+## 🛠️ Batch Scripts (Windows)
+
+| Script | คำอธิบาย |
+|--------|----------|
+| `run_backend.bat` | Start NestJS backend |
+| `run_ai_service.bat` | Start FastAPI AI service |
+| `setup-database.bat` | Setup PostgreSQL database |
+| `run_migration.bat` | Run SQL migration scripts |
+| `reset-password.bat` | Reset user passwords |
+| `check_health.bat` | Health check both services |
+| `check_video_data.bat` | Verify video data in DB |
 
 ---
 
